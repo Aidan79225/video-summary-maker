@@ -101,57 +101,78 @@ def _stance(counts: Counter, members: int) -> str:
     return option if n * 2 > members else SPLIT
 
 
+class _DailyStances:
+    """逐人的票 → 每個黨團那天的立場。同一天的表決很多，名冊一天只查一次。"""
+
+    def __init__(self, roster):
+        self._roster = roster
+        # 那天在任的人 → 黨團（空字串是沒有黨團）
+        self._caucus_of: dict[date, dict[int, str]] = {}
+        self._people: dict[tuple[str, date], int | None] = {}
+
+    def of(self, vote: LyVote) -> dict[str, str]:
+        caucus_of = self._serving(vote.date)
+        counts: dict[str, Counter] = {c: Counter() for c in caucus_of.values() if c}
+        for pid, option in self._choices(vote).items():
+            if caucus := caucus_of.get(pid):
+                counts[caucus][option] += 1
+        members = Counter(caucus_of.values())
+        return {c: _stance(n, members[c]) for c, n in counts.items()}
+
+    def caucuses(self) -> list[str]:
+        """看過的每一天裡出現過的黨團：人數多的在前；人數一樣照名稱，順序才固定。"""
+        largest: Counter = Counter()
+        for caucus_of in self._caucus_of.values():
+            largest |= Counter(filter(None, caucus_of.values()))
+        return sorted(largest, key=lambda c: (-largest[c], c))
+
+    def _serving(self, day: date) -> dict[int, str]:
+        if day not in self._caucus_of:
+            self._caucus_of[day] = {p: self._roster.caucus(p, day) for p in self._roster.population(day, day)}
+        return self._caucus_of[day]
+
+    def _choices(self, vote: LyVote) -> dict[int, str]:
+        choices: dict[int, str] = {}
+        for option, names in ((YES, vote.yes), (NO, vote.no), (ABSTAIN, vote.abstain)):
+            for name in names if isinstance(names, list) else ():
+                if isinstance(name, str) and (pid := self._person(name, vote.date)) is not None:
+                    choices.setdefault(pid, option)
+        return choices
+
+    def _person(self, name: str, day: date) -> int | None:
+        if (name, day) not in self._people:
+            self._people[name, day] = self._roster.person_during(name_key(name), (day,))
+        return self._people[name, day]
+
+
 class CaucusVotes:
     """一屆的全部記名表決。"""
 
     def __init__(self, term: int, law: str = ""):
         """law：只看接得上這部法的表決（negotiations 用）。"""
         self.term = term
-        roster = Legislators.load().for_term(str(term))
-        members: dict[date, Counter] = {}
-        people: dict[tuple[str, date], int | None] = {}
-        raw = list(LyVote.objects.filter(term=term, **({"law": law} if law else {})))
         self._skipped: Counter = Counter()
+        daily = _DailyStances(Legislators.load().for_term(str(term)))
         rows = []
-        for vote in raw:
+        for vote in LyVote.objects.filter(term=term, **({"law": law} if law else {})):
             if vote.date is None or not has_ballots(vote):
                 self._skipped[vote.session_number] += 1
-                continue
-            day = vote.date
-            if day not in members:
-                serving = (p for p in roster.population(day, day))
-                members[day] = Counter(filter(None, (roster.caucus(p, day) for p in serving)))
-            choices: dict[int, str] = {}
-            for option, names in ((YES, vote.yes), (NO, vote.no), (ABSTAIN, vote.abstain)):
-                for name in names if isinstance(names, list) else ():
-                    if not isinstance(name, str):
-                        continue
-                    if (name, day) not in people:
-                        people[name, day] = roster.person_during(name_key(name), (day,))
-                    if (pid := people[name, day]) is not None:
-                        choices.setdefault(pid, option)
-            by_caucus: dict[str, Counter] = {c: Counter() for c in members[day]}
-            for pid, option in choices.items():
-                if caucus := roster.caucus(pid, day):
-                    by_caucus[caucus][option] += 1
-            rows.append((vote, {c: _stance(n, members[day][c]) for c, n in by_caucus.items()}))
+            else:
+                rows.append((vote, daily.of(vote)))
         # 只列算得出東西的會期：全部略過的會期點進去是空的
         self.sessions = sorted({v.session_number for v, _ in rows}, reverse=True)
-        # 人數多的在前；人數一樣照名稱，順序才固定
-        largest: Counter = Counter()
-        for counts in members.values():
-            largest |= counts
-        self.caucuses = sorted(largest, key=lambda c: (-largest[c], c))
-        self.votes = sorted(
-            (CaucusVote(code=v.code, session=v.session_number, date=v.date, topic=v.topic,
-                        meeting_code=v.meeting_code,
-                        tally=tuple(len(n) if isinstance(n, list) else 0
-                                    for n in (v.yes, v.no, v.abstain)),
-                        # 那天還沒有（或已經沒有）這個黨團：當成沒有投票
-                        stances={c: stances.get(c, ABSENT) for c in self.caucuses},
-                        proposers=proposers_of(v.topic))
-             for v, stances in rows),
-            key=lambda v: v.order, reverse=True)
+        self.caucuses = daily.caucuses()
+        self.votes = sorted((self._vote(v, stances) for v, stances in rows),
+                            key=lambda v: v.order, reverse=True)
+
+    def _vote(self, vote: LyVote, stances: dict[str, str]) -> CaucusVote:
+        return CaucusVote(
+            code=vote.code, session=vote.session_number, date=vote.date, topic=vote.topic,
+            meeting_code=vote.meeting_code,
+            tally=tuple(len(n) if isinstance(n, list) else 0 for n in (vote.yes, vote.no, vote.abstain)),
+            # 那天還沒有（或已經沒有）這個黨團：當成沒有投票
+            stances={c: stances.get(c, ABSENT) for c in self.caucuses},
+            proposers=proposers_of(vote.topic))
 
     def _in(self, session: int | None) -> list[CaucusVote]:
         return [v for v in self.votes if session is None or v.session == session]
