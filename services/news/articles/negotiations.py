@@ -15,7 +15,6 @@ from django.db.models import Max
 from .caucuses import CaucusVote, CaucusVotes
 from .chamber import Legislators
 from .models import LyMeeting, LyNegotiation, LyNegotiationSpeech, LyPlenaryCase, LyVote
-from .negotiation_source import STAGES
 
 PAGE_SIZE = 100
 CHAIR = "主席"
@@ -78,7 +77,7 @@ def index() -> dict | None:
             days[law] += [date.fromisoformat(d) for d in dates]
     laws = [{"law": law, "drafts": drafts.get(law, []), "negotiations": n, "votes": votes[law],
              "first": min(days[law], default=None), "last": max(days[law], default=None),
-             "stages": [s for s in STAGES if s in stages[law]]} for law, n in talks.items()]
+             "stages": [s for s in LyPlenaryCase.STAGES if s in stages[law]]} for law, n in talks.items()]
     laws.sort(key=lambda x: x["law"])
     laws.sort(key=lambda x: x["last"] or date.min, reverse=True)
     return {"term": term, "negotiations": len(rows), "without_law": sum(not names for names, _, _ in rows),

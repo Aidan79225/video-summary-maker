@@ -36,8 +36,8 @@ from types import MappingProxyType
 from django.db import transaction
 from django.utils import timezone
 
-from .ly_records import (_BATCH, _PAGE_SIZE, _PPG_MEETING_RE, LyRecordsSource, RecordsUnavailable, _int,
-                         _iso_date, _list, _official_url)
+from .ly_records import (_BATCH, _PPG_MEETING_RE, LyRecordsSource, RecordsUnavailable, _int, _iso_date, _list,
+                         _official_url)
 from .models import LyNegotiation, LyNegotiationSpeech, LyPlenaryCase, LyVote
 
 logger = logging.getLogger(__name__)
@@ -48,8 +48,6 @@ _SECTION_FIELDS = ("段落編號", "會議代碼", "日期", "單元種類", "�
 _VOTE_FIELDS = ("表決代碼", "屆", "會議代碼", "表決議題", "發言編號")
 _SPEECH_FIELDS = ("發言編號", "日期", "順序", "區塊種類", "發言者", "發言者身分", "內文")
 
-# 時間軸要標的院會階段，照先後
-STAGES = ("宣讀協商結論", "三讀")
 _AGENDA = "討論事項"
 
 # --- 法名 ---
@@ -229,7 +227,7 @@ def plenary_cases(section_rows: Iterable[dict], third_readings: Iterable[dict] =
                     stages.add("三讀")
                     if not days:
                         days.update(d for d in map(_iso_date, _list(row.get("日期"))) if d)
-    return {key: {"dates": sorted(days), "stages": [x for x in STAGES if x in stages]}
+    return {key: {"dates": sorted(days), "stages": [x for x in LyPlenaryCase.STAGES if x in stages]}
             for key, (days, stages) in found.items()}
 
 
@@ -253,9 +251,6 @@ class NegotiationSource(LyRecordsSource):
 
     def speeches(self, code: str) -> list[dict]:
         return self._rows("speeches", "發言編號", {"會議種類": "黨團協商", "會議代碼": code}, _SPEECH_FIELDS)
-
-
-_PAGE_SIZE.update({"meet_sections": 500, "speeches": 1000})
 
 
 # --- 寫入 ---
@@ -350,33 +345,42 @@ def _save_speeches(negotiation: LyNegotiation, rows: Sequence[dict], count: int)
 def sync_negotiations(term: int | None = None, source: NegotiationSource | None = None) -> NegotiationReport:
     """場次、段落或表決抓不到就丟 RecordsUnavailable、什麼都沒寫；個別場次的逐字紀錄抓不到只記在報告裡。"""
     source = source or NegotiationSource(term=term)
-    now = timezone.now()
     meetings, third_readings = source.meetings(), source.third_readings()
     sections, votes = source.sections(), source.votes()
     aliases = draft_names(meetings)
+    now = timezone.now()
     parsed = [x for x in (_negotiation(row, aliases, now) for row in meetings) if x and x[0].term == source.term]
     report = NegotiationReport(term=source.term, negotiations=len(parsed), votes=len(votes))
-    with transaction.atomic():
-        LyNegotiation.objects.bulk_create(
-            [n for n, _ in parsed], update_conflicts=True, unique_fields=["code"], batch_size=_BATCH,
-            update_fields=["term", "session_number", "date", "unit", "topic", "laws", "drafts", "url",
-                           "synced_at"])
-        if parsed:  # 一場都沒抓到多半是 LYAPI 出了狀況，不是真的沒有（同 ly_records）
-            stale = LyNegotiation.objects.filter(term=source.term).exclude(code__in=[n.code for n, _ in parsed])
-            report.removed = stale.count()
-            stale.delete()
-        # 草案的官方名稱是從協商清單來的，清單是空的時候重接會接到草案的名稱
-        if parsed and sections and votes:
-            report.linked = _save_links(source.term, votes, sections, third_readings, aliases)
+    if parsed:  # 一場都沒抓到多半是 LYAPI 出了狀況，不是真的沒有（同 ly_records）
+        with transaction.atomic():
+            report.removed = _save_negotiations(source.term, [n for n, _ in parsed])
+            if sections and votes:
+                report.linked = _save_links(source.term, votes, sections, third_readings, aliases)
+    _sync_transcripts(source, {n.code: count for n, count in parsed}, report)
+    return report
+
+
+def _save_negotiations(term: int, negotiations: Sequence[LyNegotiation]) -> int:
+    """寫入這一屆的場次，刪掉 LYAPI 已經沒有的；回傳刪了幾場。"""
+    LyNegotiation.objects.bulk_create(
+        negotiations, update_conflicts=True, unique_fields=["code"], batch_size=_BATCH,
+        update_fields=["term", "session_number", "date", "unit", "topic", "laws", "drafts", "url", "synced_at"])
+    stale = LyNegotiation.objects.filter(term=term).exclude(code__in=[n.code for n in negotiations])
+    removed = stale.count()
+    stale.delete()
+    return removed
+
+
+def _sync_transcripts(source: NegotiationSource, counts: Mapping[str, int], report: NegotiationReport) -> None:
+    """逐字紀錄一場一個請求，只抓新的或筆數變了的。counts：會議代碼 → LYAPI 說的公報發言數。"""
     stored = {n.code: n for n in LyNegotiation.objects.filter(term=source.term)}
-    for negotiation, count in parsed:
+    for code, count in counts.items():
         if not count:
             report.pending += 1
-        elif stored[negotiation.code].speech_count != count:
+        elif stored[code].speech_count != count:
             try:
-                _save_speeches(stored[negotiation.code], source.speeches(negotiation.code), count)
+                _save_speeches(stored[code], source.speeches(code), count)
                 report.fetched += 1
             except RecordsUnavailable as e:
-                logger.warning("%s 的逐字紀錄沒抓到：%s", negotiation.code, e)
-                report.failed.append(negotiation.code)
-    return report
+                logger.warning("%s 的逐字紀錄沒抓到：%s", code, e)
+                report.failed.append(code)

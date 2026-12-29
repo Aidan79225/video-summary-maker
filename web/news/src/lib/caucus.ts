@@ -4,6 +4,7 @@
  * 數字全部照後端（services/news 的 caucuses.py），網站不重算；這裡只檢查形狀、組連結與文字。
  */
 import { getJson, isFixtureMode } from './api';
+import { arr, isNum, nums, obj, positive, str, strings } from './shape';
 import { partyShort } from './parties';
 import type { Result } from './types';
 import fixture from '../fixtures/caucus-votes.json';
@@ -38,8 +39,6 @@ export type CaucusFilter = {
 
 /* 讀網址 */
 
-export const positive = (v: string | null, digits: number): number | undefined =>
-  v && new RegExp(`^\\d{1,${digits}}$`).test(v) && Number(v) > 0 ? Number(v) : undefined;
 const oneOf = <T extends string>(all: readonly T[], v: string | null): T | undefined => all.find((x) => x === v);
 
 /** 不認得的值當成沒指定，跟其他頁的篩選一樣，不把後端的 422 傳成整頁錯誤 */
@@ -75,14 +74,6 @@ export function filterTitle(f: CaucusFilter): string {
 }
 
 /* 檢查形狀 */
-
-export type Raw = Record<string, unknown>;
-export const obj = (v: unknown): Raw | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : null);
-export const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-export const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-export const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-export const nums = (o: Raw, keys: readonly string[]) => keys.every((k) => isNum(o[k]));
-export const strings = (v: unknown) => arr(v).filter((x): x is string => typeof x === 'string');
 
 /** 兩兩比較；任何一對的數字不對就是 null */
 export function normalizePairs(raw: unknown): CaucusPair[] | null {

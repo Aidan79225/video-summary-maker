@@ -523,6 +523,9 @@ class LyNegotiationSpeech(models.Model):
 class LyPlenaryCase(models.Model):
     """一部法在一場院會的處理：哪幾天、有沒有宣讀協商結論與三讀。"""
 
+    # 時間軸要標的階段，照先後
+    STAGES = ("宣讀協商結論", "三讀")
+
     term = models.PositiveSmallIntegerField()
     meeting_code = models.CharField(max_length=64)
     law = models.CharField(max_length=100, db_index=True)

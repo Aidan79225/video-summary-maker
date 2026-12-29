@@ -55,7 +55,7 @@ _MAX_RETRY_AFTER = 30.0
 # 自報身分：對方的流量出問題時找得到是誰
 USER_AGENT = "ly-news/0.1 (video-summary-maker; weekly records sync)"
 # 每頁筆數。院會的一頁含好幾百個姓名，太大容易逾時；委員提案只要幾個欄位，一頁一千筆
-_PAGE_SIZE = {"meets": 100, "bills": 1000, "votes": 500}
+_PAGE_SIZE = {"meets": 100, "bills": 1000, "votes": 500, "meet_sections": 500, "speeches": 1000}
 # 防上游給了怪的 total_page 而無限翻頁（最大的委員會清單目前是 10 頁）
 _MAX_PAGES = 100
 # LYAPI（Elasticsearch）一次查詢最多翻到第 10,000 筆，再翻回 413（2026-10 實測）。超過的查詢要分批

@@ -4,10 +4,8 @@
  * 內容與次數全部照後端（services/news 的 negotiations.py），網站不摘要、不重算；這裡只檢查形狀、組連結。
  */
 import { getJson, isFixtureMode } from './api';
-import {
-  arr, isNum, normalizeItem, normalizePairs, nums, obj, positive, str, strings,
-  type CaucusPair, type CaucusVoteItem, type Raw,
-} from './caucus';
+import { normalizeItem, normalizePairs, type CaucusPair, type CaucusVoteItem } from './caucus';
+import { arr, isNum, nums, obj, positive, str, strings, type Raw } from './shape';
 import type { Result } from './types';
 import fixture from '../fixtures/negotiations.json';
 
