@@ -1,0 +1,36 @@
+{
+  "_note": "完全虛構的黨團表決示範資料（USE_FIXTURE=1 時用）：黨團、議案與票數都是編的，網址指向 example.invalid。統計數字與 items 對得上：改了 items，summary 要一起改。",
+  "summary": {
+    "term": 11, "session": null, "sessions": [5], "first": "2026-03-06", "last": "2026-03-27",
+    "votes": 5, "skipped": 1, "caucuses": ["示範甲黨", "示範乙黨", "示範丙黨"],
+    "pairs": [
+      { "a": "示範甲黨", "b": "示範乙黨", "both": 4, "same": 1, "opposed": 3, "percent": 25 },
+      { "a": "示範甲黨", "b": "示範丙黨", "both": 4, "same": 2, "opposed": 1, "percent": 50 },
+      { "a": "示範乙黨", "b": "示範丙黨", "both": 5, "same": 2, "opposed": 2, "percent": 40 }
+    ],
+    "proposals": [
+      { "caucus": "示範甲黨", "total": 1, "responses": [
+        { "caucus": "示範乙黨", "yes": 0, "no": 1, "abstain": 0, "absent": 0, "split": 0 },
+        { "caucus": "示範丙黨", "yes": 0, "no": 0, "abstain": 1, "absent": 0, "split": 0 }] },
+      { "caucus": "示範乙黨", "total": 0, "responses": [
+        { "caucus": "示範甲黨", "yes": 0, "no": 0, "abstain": 0, "absent": 0, "split": 0 },
+        { "caucus": "示範丙黨", "yes": 0, "no": 0, "abstain": 0, "absent": 0, "split": 0 }] },
+      { "caucus": "示範丙黨", "total": 2, "responses": [
+        { "caucus": "示範甲黨", "yes": 1, "no": 0, "abstain": 0, "absent": 1, "split": 0 },
+        { "caucus": "示範乙黨", "yes": 1, "no": 1, "abstain": 0, "absent": 0, "split": 0 }] }
+    ],
+    "joint": 1, "unattributed": 1
+  },
+  "items": [
+    { "id": "FX5", "date": "2026-03-27", "title": "示範一法第三條 示範丙黨黨團提案", "url": "https://example.invalid/5", "meeting_code": "示範院會-5", "proposers": ["示範丙黨"],
+      "stances": { "示範甲黨": "absent", "示範乙黨": "yes", "示範丙黨": "yes" }, "tally": { "yes": 58, "no": 0, "abstain": 0 } },
+    { "id": "FX4", "date": "2026-03-20", "title": "示範二法第一條 示範丙黨黨團提案", "url": "https://example.invalid/4", "meeting_code": "示範院會-4", "proposers": ["示範丙黨"],
+      "stances": { "示範甲黨": "yes", "示範乙黨": "no", "示範丙黨": "yes" }, "tally": { "yes": 60, "no": 50, "abstain": 0 } },
+    { "id": "FX3", "date": "2026-03-13", "title": "示範三法第二條 示範甲黨黨團提案", "url": "https://example.invalid/3", "meeting_code": "示範院會-3", "proposers": ["示範甲黨"],
+      "stances": { "示範甲黨": "yes", "示範乙黨": "no", "示範丙黨": "abstain" }, "tally": { "yes": 52, "no": 50, "abstain": 8 } },
+    { "id": "FX2", "date": "2026-03-13", "title": "示範四法第五條 示範甲黨示範乙黨黨團修正動議", "url": "https://example.invalid/2", "meeting_code": "示範院會-3", "proposers": ["示範甲黨", "示範乙黨"],
+      "stances": { "示範甲黨": "yes", "示範乙黨": "yes", "示範丙黨": "yes" }, "tally": { "yes": 110, "no": 0, "abstain": 0 } },
+    { "id": "FX1", "date": "2026-03-06", "title": "示範五法 全案表決", "url": "https://example.invalid/1", "meeting_code": "示範院會-1", "proposers": [],
+      "stances": { "示範甲黨": "yes", "示範乙黨": "no", "示範丙黨": "no" }, "tally": { "yes": 52, "no": 58, "abstain": 0 } }
+  ]
+}

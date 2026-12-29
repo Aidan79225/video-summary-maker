@@ -1,0 +1,78 @@
+---
+/** 黨團表決關係的證據清單：/caucus-votes 上每個次數點進來的那幾筆表決，附各黨團立場與官方連結。 */
+import Base from '../../layouts/Base.astro';
+import Notice from '../../components/Notice.astro';
+import OfficialLink from '../../components/OfficialLink.astro';
+import { statusFor } from '../../lib/api';
+import { STANCE_LABEL, filterFrom, filterTitle, getCaucusItems, listHref, summaryHref } from '../../lib/caucus';
+import { formatDateWithWeekday } from '../../lib/format';
+import { partyShort } from '../../lib/parties';
+
+const filter = filterFrom(Astro.url.searchParams);
+const res = await getCaucusItems(filter);
+if (!res.ok) Astro.response.status = statusFor(res.error.kind);
+const data = res.ok ? res.data : null;
+const title = filterTitle(filter);
+const pager = 'rounded-full border border-line px-4 py-1.5 text-sm text-ink-2 hover:border-accent hover:text-accent';
+---
+
+<Base title={`${title}・黨團表決關係`} back={true} backHref={summaryHref(filter.session)} backLabel="回到黨團表決關係">
+  <section class="border-b border-line-soft bg-bg-soft/60">
+    <div class="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+      <p class="text-[0.7rem] tracking-[0.3em] text-accent uppercase">Caucus Votes · 立法院</p>
+      <h1 class="headline mt-3 text-2xl font-semibold sm:text-3xl">{title}</h1>
+      <p class="tabular mt-3 text-sm text-muted">
+        {filter.session ? `第 ${filter.session} 會期` : '全部會期'}{data && `・共 ${data.count} 次`}
+      </p>
+    </div>
+  </section>
+
+  <div class="mx-auto max-w-3xl px-4 py-8 sm:px-6">
+    {
+      !res.ok &&
+        (res.error.kind === 'notfound' ? (
+          <Notice title="找不到這些表決" body="網址裡的黨團或會期可能有誤，請從黨團表決關係那一頁點進來。" />
+        ) : (
+          <Notice error={res.error} retryHref={listHref(filter)} />
+        ))
+    }
+    {data && data.items.length === 0 && <Notice title="沒有符合的表決" />}
+    {
+      data && data.items.length > 0 && (
+        <ol class="grid grid-cols-1 gap-2.5">
+          {data.items.map((v) => (
+            <li class="rounded-xl border border-line-soft px-4 py-3">
+              <p class="tabular text-[0.75rem] text-muted">{formatDateWithWeekday(v.date)}</p>
+              <p class="mt-1 text-[0.92rem] leading-relaxed text-ink">{v.title}</p>
+              <dl class="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-[0.8rem]">
+                {data.caucuses.map((c) => {
+                  const s = v.stances[c];
+                  return (
+                    <div>
+                      <dt class="text-[0.7rem] text-muted">{partyShort(c)}</dt>
+                      <dd class="font-medium text-ink">{s ? STANCE_LABEL[s] : '不詳'}</dd>
+                    </div>
+                  );
+                })}
+              </dl>
+              <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.72rem] text-muted">
+                {v.tally && <span class="tabular">全院 贊成 {v.tally.yes}、反對 {v.tally.no}、棄權 {v.tally.abstain}</span>}
+                {v.meeting_code && <span class="font-mono break-all">{v.meeting_code}</span>}
+                <span class="ml-auto"><OfficialLink url={v.url} label={v.title} /></span>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )
+    }
+    {
+      data && data.pages > 1 && (
+        <nav class="mt-8 flex items-center justify-between gap-4" aria-label="翻頁">
+          {data.page > 1 ? <a class={pager} href={listHref({ ...filter, page: data.page - 1 })}>上一頁</a> : <span />}
+          <span class="tabular text-[0.8rem] text-muted">第 {data.page} / {data.pages} 頁</span>
+          {data.page < data.pages ? <a class={pager} href={listHref({ ...filter, page: data.page + 1 })}>下一頁</a> : <span />}
+        </nav>
+      )
+    }
+  </div>
+</Base>

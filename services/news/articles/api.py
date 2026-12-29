@@ -12,7 +12,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from ninja import NinjaAPI, Query, Schema
 
-from . import bill_topics, chamber, followups, profiles, topics
+from . import bill_topics, caucuses, chamber, followups, profiles, topics
 from .models import (COUNCIL_SOURCES, Article, ArticleSource, ArticleStatus, BillTopicEvaluation,
                      FollowUpEvaluation, Membership, Person, ProfileStat, Session, TopicEvaluation)
 from .speakers import diarization_view, point_views, render_placeholders, speaker_views
@@ -25,6 +25,9 @@ SourceParam = Literal[tuple(ArticleSource.values)]
 # 政策領域代碼，或 any（有通過版本的分類、哪個領域都可以）。同樣宣告成 Literal，打錯的回 422。
 # 清單從 topics.TOPICS 來，不在這裡再抄一份
 TopicParam = Literal[(*topics.TOPIC_KEYS, topics.ANY_TOPIC)]
+
+CaucusRelationParam = Literal[caucuses.RELATIONS]
+CaucusStanceParam = Literal[caucuses.STANCES]
 
 _MAX_PAGE_SIZE = 50
 # 頁碼上限：SQLite 的 OFFSET 綁定超過 int64 會直接 500，而前端會把訪客
@@ -329,6 +332,69 @@ class RecordListOut(Schema):
     items: list[RecordOut]
     # 主提案清單標領域用的議案分類器（kind=proposed、而且有通過的評估時）；其他是 null
     bill_classifier: ClassifierOut | None = None
+
+
+class CaucusPairOut(Schema):
+    """兩個黨團：都有立場的表決幾次，其中立場相同、一贊成一反對各幾次。"""
+    a: str
+    b: str
+    both: int
+    same: int
+    opposed: int
+    # same ÷ both；沒有共同參與的表決是 null
+    percent: float | None
+
+
+class CaucusResponseOut(Schema):
+    """另一個黨團對這些提案的立場（沒有投票是 absent，沒有過半數的投法是 split）。"""
+    caucus: str
+    yes: int
+    no: int
+    abstain: int
+    absent: int
+    split: int
+
+
+class CaucusProposalsOut(Schema):
+    caucus: str
+    # 這個黨團單獨提的；聯合提案不算
+    total: int
+    responses: list[CaucusResponseOut]
+
+
+class CaucusVotesOut(Schema):
+    term: int
+    session: int | None
+    sessions: list[int]
+    first: date_type | None
+    last: date_type | None
+    votes: int
+    # 沒有逐人紀錄或日期、沒有算進來的表決
+    skipped: int
+    caucuses: list[str]
+    pairs: list[CaucusPairOut]
+    proposals: list[CaucusProposalsOut]
+    joint: int
+    unattributed: int
+
+
+class CaucusVoteItemOut(Schema):
+    id: str
+    date: date_type
+    title: str
+    url: str
+    meeting_code: str
+    stances: dict[str, str]
+    tally: dict[str, int]
+    proposers: list[str]
+
+
+class CaucusVoteItemsOut(Schema):
+    count: int
+    page: int
+    pages: int
+    caucuses: list[str]
+    items: list[CaucusVoteItemOut]
 
 
 class PartyOut(Schema):
@@ -873,3 +939,33 @@ def person_records(request, person_id: int, session: int, kind: RecordKindParam)
         "items": items,
         "bill_classifier": _classifier_out(evaluation) if evaluation is not None else None,
     }
+
+
+# --- 黨團表決關係 ---
+
+
+def _caucus_votes(session: int | None) -> caucuses.CaucusVotes:
+    data = caucuses.load()
+    if data is None or (session is not None and session not in data.sessions):
+        raise Http404("沒有這個會期的記名表決")
+    return data
+
+
+@api.get("/caucus-votes", response=CaucusVotesOut)
+def caucus_votes(request, session: int | None = None) -> dict:
+    """黨團表決關係：最新一屆（或其中一個會期，session 是第幾會期）的記名表決裡，各黨團兩兩立場相同的
+    比例，與各黨團單獨提的案子其他黨團怎麼投。算法見 caucuses；還沒有同步過表決是 404。"""
+    return _caucus_votes(session).summary(session)
+
+
+@api.get("/caucus-votes/items", response=CaucusVoteItemsOut)
+def caucus_vote_items(request, session: int | None = None, a: str = "", b: str = "",
+                      relation: CaucusRelationParam | None = None, proposer: str = "",
+                      stance: CaucusStanceParam | None = None,
+                      page: int = Query(1, ge=1, le=_MAX_PAGE)) -> dict:
+    """上面每個數字的證據清單，新的在前。筆數等於 pairs 的 both／same／opposed（a、b、relation），或
+    proposals 的 total（proposer）與各立場的次數（proposer、b、stance）。不認得的黨團是 404。"""
+    data = _caucus_votes(session)
+    if any(name and name not in data.caucuses for name in (a, b, proposer)):
+        raise Http404("沒有這個黨團")
+    return data.items(session, a, b, relation, proposer, stance, page)
