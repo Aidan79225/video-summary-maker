@@ -65,19 +65,20 @@ export const listHref = (f: CaucusFilter) => `/caucus-votes/list${query(f)}`;
 
 /** 清單的標題：把篩選條件寫成一句話 */
 export function filterTitle(f: CaucusFilter): string {
-  if (f.proposer) {
-    const base = `${partyShort(f.proposer)}單獨提案`;
-    return f.b && f.stance ? `${base}，${partyShort(f.b)}${STANCE_LABEL[f.stance]}` : `${base}的表決`;
-  }
-  if (f.a && f.b && f.relation) return `${partyShort(f.a)}與${partyShort(f.b)}：${RELATION_LABEL[f.relation]}`;
-  return '全部記名表決';
+  const conditions: string[] = [];
+  if (f.a && f.b && f.relation) conditions.push(`${partyShort(f.a)}與${partyShort(f.b)}：${RELATION_LABEL[f.relation]}`);
+  if (f.b && f.stance) conditions.push(`${partyShort(f.b)}${STANCE_LABEL[f.stance]}`);
+  if (!f.proposer) return conditions.join('，') || '全部記名表決';
+  const base = `${partyShort(f.proposer)}單獨提案`;
+  return conditions.length ? [base, ...conditions].join('，') : `${base}的表決`;
 }
 
 /* 檢查形狀 */
 
 /** 兩兩比較；任何一對的數字不對就是 null */
 export function normalizePairs(raw: unknown): CaucusPair[] | null {
-  const pairs = arr(raw).map(obj);
+  if (!Array.isArray(raw)) return null;
+  const pairs = raw.map(obj);
   const ok = pairs.every((p) => p && str(p.a) && str(p.b) && nums(p, RELATIONS) && (p.percent === null || isNum(p.percent)));
   return ok ? (pairs as unknown as CaucusPair[]) : null;
 }
@@ -89,7 +90,7 @@ function normalizeSummary(raw: unknown): CaucusSummary | null {
   const pairs = normalizePairs(o.pairs);
   const proposals = arr(o.proposals).map(obj);
   const ok =
-    pairs !== null &&
+    pairs !== null && Array.isArray(o.proposals) &&
     proposals.every((p) => p && str(p.caucus) && isNum(p.total) &&
       arr(p.responses).map(obj).every((r) => r && str(r.caucus) && nums(r, STANCES)));
   if (!ok || strings(o.caucuses).length === 0) return null;

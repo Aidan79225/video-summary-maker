@@ -5,7 +5,6 @@
 """
 from __future__ import annotations
 
-import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from datetime import date
@@ -18,11 +17,6 @@ from .models import LyMeeting, LyNegotiation, LyNegotiationSpeech, LyPlenaryCase
 
 PAGE_SIZE = 100
 CHAIR = "主席"
-
-
-def _vote_order(vote: CaucusVote) -> tuple:
-    """同一天照公報的順序：表決代碼是「文件_行號」，行號要當數字比。"""
-    return vote.date, [int(n) for n in re.findall(r"\d+", vote.code)]
 
 
 class _Speakers:
@@ -137,7 +131,7 @@ def _plenary_events(term: int, law: str, data: CaucusVotes) -> list[dict]:
     """一場院會一個事件：處理的日期、階段，與接得上這部法的記名表決。"""
     cases = {c.meeting_code: c for c in LyPlenaryCase.objects.filter(term=term, law=law)}
     votes: dict[str, list[CaucusVote]] = defaultdict(list)
-    for vote in sorted(data.votes, key=_vote_order):
+    for vote in sorted(data.votes, key=lambda v: v.order):
         votes[vote.meeting_code].append(vote)
     codes = cases.keys() | votes.keys()
     urls = dict(LyMeeting.objects.filter(code__in=codes).values_list("code", "url"))

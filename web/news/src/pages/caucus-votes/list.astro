@@ -36,7 +36,11 @@ const pager = 'rounded-full border border-line px-4 py-1.5 text-sm text-ink-2 ho
           <Notice error={res.error} retryHref={listHref(filter)} />
         ))
     }
-    {data && data.items.length === 0 && <Notice title="沒有符合的表決" />}
+    {data && data.items.length === 0 && (
+      data.page > data.pages
+        ? <Notice title="沒有這一頁" body={`這份清單只有 ${data.pages} 頁。`} />
+        : <Notice title="沒有符合的表決" />
+    )}
     {
       data && data.items.length > 0 && (
         <ol class="grid grid-cols-1 gap-2.5">
@@ -56,9 +60,9 @@ const pager = 'rounded-full border border-line px-4 py-1.5 text-sm text-ink-2 ho
       )
     }
     {
-      data && data.pages > 1 && (
+      data && (data.pages > 1 || data.page > 1) && (
         <nav class="mt-8 flex items-center justify-between gap-4" aria-label="翻頁">
-          {data.page > 1 ? <a class={pager} href={listHref({ ...filter, page: data.page - 1 })}>上一頁</a> : <span />}
+          {data.page > 1 ? <a class={pager} href={listHref({ ...filter, page: Math.min(data.page - 1, data.pages) })}>上一頁</a> : <span />}
           <span class="tabular text-[0.8rem] text-muted">第 {data.page} / {data.pages} 頁</span>
           {data.page < data.pages ? <a class={pager} href={listHref({ ...filter, page: data.page + 1 })}>下一頁</a> : <span />}
         </nav>

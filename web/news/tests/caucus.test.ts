@@ -114,6 +114,18 @@ describe('黨團表決關係', () => {
     const { status, text } = await get('/caucus-votes');
     assert.equal(status, 503);
     assert.ok(!text.includes('NaN'));
+    for (const missing of ['pairs', 'proposals']) {
+      answers = { '/api/caucus-votes': { ...summary(), [missing]: undefined } };
+      assert.equal((await get('/caucus-votes')).status, 503, missing);
+    }
+  });
+
+  it('清單：頁數超過時說沒有這一頁，不說沒有符合的表決', async () => {
+    answers = { '/api/caucus-votes/items': { ...items(), page: 99, items: [] } };
+    const { html, text } = await get('/caucus-votes/list?page=99');
+    assert.ok(text.includes('沒有這一頁'));
+    assert.ok(!text.includes('沒有符合的表決'));
+    assert.match(html, /href="[^"]*page=2"[^>]*>上一頁/);
   });
 
   it('清單：條件寫成一句話、各黨團立場、跳脫文字、擋掉壞網址、換頁帶著條件', async () => {
@@ -136,6 +148,15 @@ describe('黨團表決關係', () => {
     const q = new URLSearchParams({ proposer: TPP, b: KMT, stance: 'absent' });
     const { text } = await get(`/caucus-votes/list?${q}`);
     assert.ok(text.includes('民眾黨單獨提案，國民黨沒有投票'));
+  });
+
+  it('清單：標題寫出每一個真的有篩的條件', async () => {
+    answers = { '/api/caucus-votes/items': items() };
+    const only = await get(`/caucus-votes/list?${new URLSearchParams({ b: KMT, stance: 'no' })}`);
+    assert.ok(only.text.includes('國民黨反對'));
+    assert.ok(!only.text.includes('全部記名表決'));
+    const both = await get(`/caucus-votes/list?${new URLSearchParams({ proposer: DPP, a: KMT, b: TPP, relation: 'same' })}`);
+    assert.ok(both.text.includes('民進黨單獨提案，國民黨與民眾黨：立場相同'));
   });
 
   it('頁首連得到這一頁', async () => {

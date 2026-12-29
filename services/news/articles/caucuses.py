@@ -36,9 +36,14 @@ _NAMES = {"台灣民眾黨": "台灣民眾黨", "臺灣民眾黨": "台灣民眾
           "民主進步黨": "民主進步黨", "民進黨": "民主進步黨"}
 _NAME = "|".join(sorted(_NAMES, key=len, reverse=True))
 # 一組黨名（聯合提案會連寫：「國民黨台灣民眾黨黨團」「台灣民眾黨黨團、國民黨黨團」），後面接著提案的動詞
+_GROUP = rf"((?:(?:{_NAME})(?:立法院)?(?:黨團)?[\s、及與和]*)+)"
 _PROPOSAL_RE = re.compile(
-    rf"((?:(?:{_NAME})(?:立法院)?(?:黨團)?[\s、及與和]*)+)(?:所提|提案|提議|針對|再?修正動議|版本|附帶決議|等)")
-_MEMBER_RE = re.compile(r"委員\S+?等")
+    rf"{_GROUP}(?:所提|提案|提議|針對|再?修正動議|版本|附帶決議|等)")
+_MEMBER_RE = re.compile(r"委員(?!會)[^，。]+?等")
+# 復議案的動議人是最前面那一組；「甲黨對乙黨…之決定所提復議案」裡，「對」後面的人不是動議人
+_MOVER_RE = re.compile(rf"{_GROUP}(?:黨?團)?\s*(針?對)?")
+# 「民進黨黨團提議全案表決」是要求記名，表決的是整部法案，不是那個黨團的提案
+_WHOLE_BILL_RE = re.compile(r"全案(?:付)?表決")
 
 
 def proposers_of(topic: str) -> tuple[str, ...]:
@@ -46,11 +51,23 @@ def proposers_of(topic: str) -> tuple[str, ...]:
 
     議題常先寫原案、再寫這次表決的修正動議（「台灣民眾黨黨團提案第十二條 民進黨黨團再修正動議」），
     所以看最後一組。最後一組後面又出現「委員某某等」的，是委員個人的提案，不算給黨團。
+    復議案反過來，看最前面那一組。要求全案表決不算提案。
     """
+    if _WHOLE_BILL_RE.search(topic):
+        return ()
+    if "復議" in topic:
+        mover = _MOVER_RE.search(topic)
+        if not mover or (not mover.group(2) and _MEMBER_RE.search(topic, mover.end())):
+            return ()
+        return _caucuses_in(mover.group(1))
     found = list(_PROPOSAL_RE.finditer(topic))
     if not found or _MEMBER_RE.search(topic, found[-1].end()):
         return ()
-    return tuple(dict.fromkeys(_NAMES[n] for n in re.findall(_NAME, found[-1].group(1))))
+    return _caucuses_in(found[-1].group(1))
+
+
+def _caucuses_in(group: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(_NAMES[n] for n in re.findall(_NAME, group)))
 
 
 @dataclass(frozen=True)
@@ -64,6 +81,11 @@ class CaucusVote:
     tally: tuple[int, int, int]
     stances: dict[str, str]
     proposers: tuple[str, ...]
+
+    @property
+    def order(self) -> tuple[date, list[int]]:
+        """同一天照公報的順序：表決代碼是「文件_行號」，行號沒有補零，要當數字比。"""
+        return self.date, [int(n) for n in re.findall(r"\d+", self.code)]
 
     def relates(self, a: str, b: str, relation: str) -> bool:
         x, y = self.stances[a], self.stances[b]
@@ -89,7 +111,6 @@ class CaucusVotes:
         members: dict[date, Counter] = {}
         people: dict[tuple[str, date], int | None] = {}
         raw = list(LyVote.objects.filter(term=term, **({"law": law} if law else {})))
-        self.sessions = sorted({v.session_number for v in raw}, reverse=True)
         self._skipped: Counter = Counter()
         rows = []
         for vote in raw:
@@ -114,6 +135,8 @@ class CaucusVotes:
                 if caucus := roster.caucus(pid, day):
                     by_caucus[caucus][option] += 1
             rows.append((vote, {c: _stance(n, members[day][c]) for c, n in by_caucus.items()}))
+        # 只列算得出東西的會期：全部略過的會期點進去是空的
+        self.sessions = sorted({v.session_number for v, _ in rows}, reverse=True)
         # 人數多的在前；人數一樣照名稱，順序才固定
         largest: Counter = Counter()
         for counts in members.values():
@@ -128,7 +151,7 @@ class CaucusVotes:
                         stances={c: stances.get(c, ABSENT) for c in self.caucuses},
                         proposers=proposers_of(v.topic))
              for v, stances in rows),
-            key=lambda v: (v.date, v.code), reverse=True)
+            key=lambda v: v.order, reverse=True)
 
     def _in(self, session: int | None) -> list[CaucusVote]:
         return [v for v in self.votes if session is None or v.session == session]
@@ -187,8 +210,9 @@ class CaucusVotes:
 
 
 def load(term: int | None = None) -> CaucusVotes | None:
-    """這一屆（預設最新的一屆）的表決；沒有同步過是 None。"""
+    """這一屆（預設最新的一屆）的表決；沒有算得進來的表決是 None。"""
     term = term or LyVote.objects.aggregate(t=Max("term"))["t"]
-    if term is None or not LyVote.objects.filter(term=term).exists():
+    if term is None:
         return None
-    return CaucusVotes(term)
+    data = CaucusVotes(term)
+    return data if data.votes else None

@@ -39,6 +39,21 @@ class ProposerTests(SimpleTestCase):
     def test_same_caucus_named_twice_is_not_joint(self):
         self._check("國民黨黨團提議增列報告事項第1案 國民黨黨團提議逕付二讀", KMT)
 
+    def test_asking_for_a_vote_on_the_whole_bill_is_not_proposing_it(self):
+        """提議的黨團自己投反對：那是要求記名，表決的是整部法案。"""
+        self._check("軍人待遇條例第五條條文修正草案 民進黨黨團提議全案表決")
+        self._check("紀念日及節日實施條例草案 民進黨黨團提議全案付表決")
+        self._check("全案付表決 國民黨黨團提議")
+
+    def test_a_reconsideration_belongs_to_whoever_moved_it(self):
+        self._check("討3國民黨黨團針對第11屆第6會期 第2次會議報告事項第32案所提復議案", KMT)
+        self._check("重付表決 民進黨黨團對第1會期 第18次會議報告事項所提復議案", DPP)
+        self._check("討3-民進黨黨團對第1會期第5次會議 報告事項所提復議案", DPP)
+        self._check("重付表決討1民進黨黨團第4次會議 報告事項第9、16、17、18案復議案", DPP)
+        self._check("討2民進黨對台灣民眾黨產業創新條例 修正案抽出逕付二讀之決定所提復議案", DPP)
+        self._check("討2民進黨團對台灣民眾黨公民投票法 抽出逕付二讀之決定所提復議案", DPP)
+        self._check("報告事項增列第一案台灣民眾黨國民黨 黨團針對院會所作之決定提出復議", TPP, KMT)
+
     def test_unknown_is_not_guessed(self):
         self._check("司法及法制委員會 保留4 委員翁曉玲等提案")
         self._check("討論事項第一案 全案表決")
@@ -51,11 +66,11 @@ def _member(name, caucus, start=None, end=None):
                                      term="第11屆", caucus=caucus, start_date=start, end_date=end)
 
 
-def _vote(yes="", no="", abstain="", topic="全案表決", day="2026-03-06", session=5, meeting="M1"):
+def _vote(yes="", no="", abstain="", topic="全案表決", day="2026-03-06", session=5, meeting="M1", code=""):
     """名字都是一個字：yes="甲乙" 是甲、乙兩人贊成。"""
     n = next(_ids)
     return LyVote.objects.create(
-        code=f"V{n:04}", term=11, session_number=session, meeting_code=meeting, topic=topic,
+        code=code or f"V{n:04}", term=11, session_number=session, meeting_code=meeting, topic=topic,
         date=date.fromisoformat(day) if day else None, yes=list(yes), no=list(no),
         abstain=list(abstain), voters=[*yes, *no, *abstain], synced_at=NOW)
 
@@ -165,6 +180,19 @@ class CaucusVoteApiTests(TestCase):
         self.assertEqual((first["count"], first["pages"], len(first["items"]), len(second["items"])),
                          (56, 2, 50, 6))
         self.assertEqual(first["items"][0]["date"], "2026-04-28")
+
+    def test_votes_on_the_same_day_follow_the_gazette_line_numbers(self):
+        """表決代碼的行號沒有補零：照字串排，69 會排在 423 後面。"""
+        for line in (69, 423, 1200):
+            _vote(yes="甲乙丙", code=f"1159101_00004_{line}")
+        self.assertEqual([v["id"].rsplit("_", 1)[-1] for v in self._items()["items"]], ["1200", "423", "69"])
+
+    def test_a_session_with_nothing_to_count_is_not_offered(self):
+        _vote(session=6)
+        self.assertEqual(self.client.get(URL).status_code, 404)
+        _vote(yes="甲乙丙", session=5)
+        self.assertEqual(self._get()["sessions"], [5])
+        self.assertEqual(self.client.get(URL, {"session": 6}).status_code, 404)
 
     def test_items_reject_what_is_not_a_caucus_or_a_filter(self):
         _vote(yes="甲乙丙")
