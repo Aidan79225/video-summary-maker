@@ -32,12 +32,20 @@ export type TranscriptQuery = { code: string; caucus?: string; page?: number };
 
 /* 網址 */
 
-const param = (q: URLSearchParams, key: string) => q.get(key)?.trim().slice(0, 100) ?? '';
+// 照字元截斷：slice 會把表情符號切成一半，encodeURIComponent 遇到就丟例外
+const param = (q: URLSearchParams, key: string) => [...(q.get(key)?.trim() ?? '')].slice(0, 100).join('');
 export const lawFrom = (q: URLSearchParams) => param(q, 'name');
 export const searchFrom = (q: URLSearchParams) => param(q, 'q');
 export const transcriptFrom = (q: URLSearchParams): TranscriptQuery => ({
   code: param(q, 'code'), caucus: param(q, 'caucus') || undefined, page: positive(q.get('page'), 4),
 });
+
+/** 法案名稱（含併案的草案名稱）有沒有這幾個字；台與臺當成同一個字 */
+export function lawMatches(law: NegotiatedLaw, search: string): boolean {
+  return [law.law, ...law.drafts].some((name) => nameIncludes(name, search));
+}
+const plainTai = (s: string) => s.replace(/台/g, '臺');
+export const nameIncludes = (name: string, search: string) => plainTai(name).includes(plainTai(search));
 
 export const lawHref = (law: string) => `/negotiations/law?name=${encodeURIComponent(law)}`;
 const transcriptQuery = ({ code, caucus, page }: TranscriptQuery) =>

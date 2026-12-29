@@ -43,6 +43,12 @@ class LawNameTests(SimpleTestCase):
                 ("中央行政機關組織基準法 台灣民眾黨黨團提議附帶決議", "中央行政機關組織基準法")):
             self.assertEqual(topic_law(topic), law, topic)
 
+    def test_the_civil_code_with_its_one_character_name_and_four_digit_articles(self):
+        self.assertEqual(topic_law("民法第一千二百二十三條 國民黨黨團再修正動議"), "民法")
+        self.assertEqual(topic_law("民法第九百條及土地法第三條"), "民法")
+        self.assertEqual(laws_in("民法第一千二百二十三條條文修正草案〔逐條討論／表決／三讀〕"), ("民法",))
+        self.assertEqual(laws_in("民法繼承編施行法增訂第十二條條文草案"), ("民法繼承編施行法",))
+
     def test_a_law_named_later_in_the_topic_is_not_what_was_voted_on(self):
         """復議的是「逕付二讀的決定」，不是法案的內容。"""
         for topic in ("討2民進黨對台灣民眾黨產業創新條例 修正案抽出逕付二讀之決定所提復議案",
@@ -228,6 +234,25 @@ class SyncTests(TestCase):
         self.assertEqual(dict(LyVote.objects.values_list("code", "law")), {"V1": "住宅法", "V2": ""})
         self.assertEqual(LyPlenaryCase.objects.get().stages, ["三讀"])
 
+    def test_links_stay_when_the_list_of_negotiations_comes_back_empty(self):
+        """草案的官方名稱是從協商清單來的：清單是空的還重接，會把表決接到草案的名稱去。"""
+        LyVote.objects.create(code="V1", term=11, session_number=5, meeting_code="院會-11-5-9", topic="x",
+                              law="公益揭弊者保護法", synced_at=NOW)
+        FakeApi(meets=[], votes=[_row("V1", "揭弊者保護法第三條 國民黨黨團再修正動議")],
+                meet_sections=[_section("第一案 揭弊者保護法草案")]).sync()
+        self.assertEqual(LyVote.objects.get().law, "公益揭弊者保護法")
+
+    def test_an_empty_transcript_is_a_failure_and_is_fetched_again(self):
+        api = FakeApi()
+        api.sync()
+        speeches, api.rows["speeches"] = api.rows["speeches"], []
+        api.rows["meets"] = [_meet(count=3)]
+        self.assertEqual(api.sync().failed, ["黨團協商-1"])
+        self.assertEqual(LyNegotiationSpeech.objects.count(), 1)
+        api.rows["speeches"] = [*speeches, _speech(3, "丁", "補一句。")]
+        api.sync()
+        self.assertEqual(LyNegotiationSpeech.objects.count(), 2)
+
     def test_drafts_are_kept_with_the_official_name(self):
         meet = _meet(reason="「揭弊者保護法草案」案。", laws=("公益揭弊者保護法",))
         meet["議事網資料"][0]["關係文書"]["議案"][0]["標題"] = "「揭弊者保護法草案」案。"
@@ -319,6 +344,13 @@ class NegotiationApiTests(TestCase):
              "stages": ["三讀"]},
             {"law": "地質法", "drafts": [], "negotiations": 1, "votes": 0, "first": "2026-04-17", "last": "2026-04-17",
              "stages": []}])
+
+    def test_a_vote_without_ballots_is_counted_neither_in_the_list_nor_on_the_timeline(self):
+        _negotiation()
+        _vote("V1", yes="甲乙丙", no="丁戊")
+        _vote("V2")
+        self.assertEqual(self._get("")["laws"][0]["votes"], 1)
+        self.assertEqual(self._get("/law", name="住宅法")["votes"], 1)
 
     def test_the_timeline_runs_from_negotiation_to_vote(self):
         LyMeeting.objects.create(code="M1", kind="plenary", term=11, session_number=5, name="院會",

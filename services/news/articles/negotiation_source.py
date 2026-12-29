@@ -54,9 +54,10 @@ _AGENDA = "討論事項"
 
 # --- 法名 ---
 
-_NUMBER = "一二三四五六七八九十百零○"
+_NUMBER = "一二三四五六七八九十百千零○"
 _ARTICLE = rf"第[{_NUMBER}\d]+(?:條|章)"
-_LAW = r"([\u4e00-\u9fff]{2,60}?(?:法|條例|通則))"
+# 民法是唯一一個字接「法」的，單獨列：放寬成一個字會把「本法」「該法」也當成法名
+_LAW = r"(民法|[\u4e00-\u9fff]{2,60}?(?:法|條例|通則))"
 _CHANGE = rf"(?:不予增訂|增訂|刪除|部分條文|{_ARTICLE}|條文|修正|名稱|草案)"
 _LAW_RE = re.compile(rf"{_LAW}(?={_CHANGE})")
 # 議題的法名後面也可能直接接提案的黨團或附帶決議
@@ -328,7 +329,7 @@ def _save_links(term: int, votes: Sequence[dict], sections: Sequence[dict], thir
     return len(linked)
 
 
-def _save_speeches(negotiation: LyNegotiation, rows: Iterable[dict], count: int) -> None:
+def _save_speeches(negotiation: LyNegotiation, rows: Sequence[dict], count: int) -> None:
     """換掉整場的逐字紀錄。speech_count 一起寫：下次才知道這場不用再抓。"""
     spoken = {}
     for row in rows:
@@ -338,6 +339,8 @@ def _save_speeches(negotiation: LyNegotiation, rows: Iterable[dict], count: int)
                 negotiation=negotiation, order=order, date=_iso_date(row.get("日期")) or negotiation.date,
                 speaker=str(row.get("發言者") or "").strip()[:100],
                 role=str(row.get("發言者身分") or "").strip()[:32], text=text)
+    if len(rows) < count:  # 存了就會當成抓完、不再抓；空的還會把已經有的蓋掉
+        raise RecordsUnavailable(f"公報應該有 {count} 段，只拿到 {len(rows)} 段")
     with transaction.atomic():
         negotiation.speeches.all().delete()
         LyNegotiationSpeech.objects.bulk_create(spoken.values(), batch_size=_BATCH)
@@ -362,7 +365,8 @@ def sync_negotiations(term: int | None = None, source: NegotiationSource | None 
             stale = LyNegotiation.objects.filter(term=source.term).exclude(code__in=[n.code for n, _ in parsed])
             report.removed = stale.count()
             stale.delete()
-        if sections and votes:
+        # 草案的官方名稱是從協商清單來的，清單是空的時候重接會接到草案的名稱
+        if parsed and sections and votes:
             report.linked = _save_links(source.term, votes, sections, third_readings, aliases)
     stored = {n.code: n for n in LyNegotiation.objects.filter(term=source.term)}
     for negotiation, count in parsed:

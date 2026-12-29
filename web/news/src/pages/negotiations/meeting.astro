@@ -86,8 +86,10 @@ const pager = 'rounded-full border border-line px-4 py-1.5 text-sm text-ink-2 ho
               公報原文，照發言順序。主席請人發言這類程序話與書面附件沒有列出；只看一個黨團時會少了前後文。
             </p>
           </nav>
-          {data.speeches.length === 0 ? (
-            <div class="mt-6"><Notice title="沒有發言紀錄" body={filter.caucus ? '這場紀錄裡沒有這個黨團委員的發言，不代表沒有出席。' : '公報可能還沒有這場的逐字紀錄。'} /></div>
+          {data.page > data.pages ? (
+            <div class="mt-6"><Notice title="沒有這一頁" body={`這份紀錄只有 ${data.pages} 頁。`} /></div>
+          ) : data.speeches.length === 0 ? (
+            <div class="mt-6"><Notice title="沒有發言紀錄" body={filter.caucus ? '這場紀錄裡沒有這個黨團委員的發言，不代表沒有出席。' : '公報可能還沒有出刊，或這場會議取消了。'} /></div>
           ) : (
             <ol class="mt-6 grid grid-cols-1 gap-5">
               {data.speeches.map((s) => (
@@ -102,9 +104,9 @@ const pager = 'rounded-full border border-line px-4 py-1.5 text-sm text-ink-2 ho
               ))}
             </ol>
           )}
-          {data.pages > 1 && (
+          {(data.pages > 1 || data.page > data.pages) && (
             <nav class="mt-8 flex items-center justify-between gap-4" aria-label="翻頁">
-              {data.page > 1 ? <a class={pager} href={transcriptHref({ ...filter, page: data.page - 1 })}>上一頁</a> : <span />}
+              {data.page > 1 ? <a class={pager} href={transcriptHref({ ...filter, page: Math.min(data.page - 1, data.pages) })}>上一頁</a> : <span />}
               <span class="tabular text-[0.8rem] text-muted">第 {data.page} / {data.pages} 頁</span>
               {data.page < data.pages ? <a class={pager} href={transcriptHref({ ...filter, page: data.page + 1 })}>下一頁</a> : <span />}
             </nav>

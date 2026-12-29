@@ -120,7 +120,7 @@ describe('黨團協商時間軸', () => {
     assert.ok(text.includes('國民黨 0'));
     assert.ok(html.includes(`/negotiations/meeting?code=${enc('黨團協商-1')}`));
     assert.ok(!html.includes(`/negotiations/meeting?code=${enc('黨團協商-2')}`));
-    assert.ok(text.includes('公報還沒有逐字紀錄'));
+    assert.ok(text.includes('沒有公報逐字紀錄'));
     assert.ok(html.includes('第三條 &lt;b&gt;再修正動議&lt;/b&gt;'));
     assert.ok(!html.includes('javascript:alert'));
   });
@@ -135,6 +135,31 @@ describe('黨團協商時間軸', () => {
     assert.ok(text.includes('主席'));
     assert.match(html, /caucus=[^"]*page=2/);
     assert.ok(html.includes(`/negotiations/law?name=${enc('住宅法')}`));
+  });
+
+  it('搜尋不分台與臺', async () => {
+    const data = index();
+    data.laws[0]!.law = '臺灣未來帳戶特別條例';
+    answers = { '/api/negotiations': data };
+    for (const q of ['台灣未來', '臺灣未來']) {
+      assert.ok((await get(`/negotiations?q=${enc(q)}`)).html.includes(enc('臺灣未來帳戶特別條例')), q);
+    }
+  });
+
+  it('頁數超過時說沒有這一頁，不說公報沒有紀錄', async () => {
+    answers = { '/api/negotiations/meeting': { ...transcript(), page: 50, speeches: [] } };
+    const { html, text } = await get(`/negotiations/meeting?code=${enc('黨團協商-1')}&page=50`);
+    assert.ok(text.includes('沒有這一頁'));
+    assert.ok(!text.includes('沒有發言紀錄'));
+    assert.match(html, /href="[^"]*page=2"[^>]*>上一頁/);
+  });
+
+  it('太長的參數從表情符號中間截斷，也不會壞掉', async () => {
+    answers = {};
+    const long = `${'a'.repeat(99)}😀b`;
+    for (const path of [`/negotiations/law?name=${enc(long)}`, `/negotiations/meeting?code=${enc(long)}`]) {
+      assert.equal((await get(path)).status, 404, path);
+    }
   });
 
   it('找不到是 404，形狀不對是錯誤頁', async () => {

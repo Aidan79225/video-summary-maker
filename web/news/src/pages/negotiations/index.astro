@@ -8,13 +8,13 @@ import Base from '../../layouts/Base.astro';
 import Notice from '../../components/Notice.astro';
 import { statusFor } from '../../lib/api';
 import { formatDate } from '../../lib/format';
-import { getNegotiations, lawHref, searchFrom } from '../../lib/negotiation';
+import { getNegotiations, lawHref, lawMatches, nameIncludes, searchFrom } from '../../lib/negotiation';
 
 const search = searchFrom(Astro.url.searchParams);
 const res = await getNegotiations();
 if (!res.ok) Astro.response.status = statusFor(res.error.kind);
 const data = res.ok ? res.data : null;
-const laws = data?.laws.filter((x) => [x.law, ...x.drafts].some((name) => name.includes(search))) ?? [];
+const laws = data?.laws.filter((x) => lawMatches(x, search)) ?? [];
 const groups = [
   { id: 'voted', title: '協商與記名表決都有', laws: laws.filter((x) => x.votes > 0) },
   { id: 'talked', title: '只有協商，沒有接得上的記名表決', laws: laws.filter((x) => x.votes === 0) },
@@ -73,8 +73,8 @@ const h2 = 'headline text-xl font-semibold sm:text-[1.35rem]';
                 {g.laws.map((x) => (
                   <li class="rounded-xl border border-line-soft px-4 py-3">
                     <a href={lawHref(x.law)} class="font-semibold text-ink hover:text-accent">{x.law}</a>
-                    {search && !x.law.includes(search) && (
-                      <p class="mt-1 text-[0.78rem] text-muted">併案審查的草案：{x.drafts.filter((d) => d.includes(search)).join('、')}</p>
+                    {search && !nameIncludes(x.law, search) && (
+                      <p class="mt-1 text-[0.78rem] text-muted">併案審查的草案：{x.drafts.filter((d) => nameIncludes(d, search)).join('、')}</p>
                     )}
                     <p class="tabular mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[0.78rem] text-muted">
                       <span>協商 {x.negotiations} 場</span>

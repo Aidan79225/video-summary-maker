@@ -93,7 +93,7 @@ const h2 = 'headline text-xl font-semibold sm:text-[1.35rem]';
                     <a href={transcriptHref({ code: e.code })} class={link} aria-label={`${day(e.first, e.last)}協商的逐字紀錄`}>看逐字紀錄</a>
                   </p>
                 ) : (
-                  <p class="mt-2 text-[0.8rem] text-muted">公報還沒有逐字紀錄。</p>
+                  <p class="mt-2 text-[0.8rem] text-muted">沒有公報逐字紀錄。</p>
                 ))}
                 {e.kind === 'plenary' && e.votes.length === 0 && (
                   <p class="mt-2 text-[0.8rem] text-muted">沒有接得上的記名表決。</p>
@@ -126,6 +126,7 @@ const h2 = 'headline text-xl font-semibold sm:text-[1.35rem]';
             <li><strong>以法律名稱為單位。</strong>同一部法不同次的修法排在同一條時間軸上，前面的協商不一定是在談後面的表決。新法的草案各有名稱時，併案審查的歸在官方的法律名稱下。</li>
             <li><strong>一場協商常常同時談好幾案。</strong>發言段數是整場的，不只這部法。</li>
             <li><strong>發言段數不是態度，也不是出席紀錄。</strong>沒有發言可能是沒到場，也可能到場但沒說話。私下的協商不在紀錄裡。</li>
+            <li><strong>沒有公報逐字紀錄</strong>多半是還沒有出刊（常常晚好幾週），也可能是那場會議取消了。</li>
             <li><strong>三讀標的是整場院會。</strong>一場院會可能開好幾天，資料沒有寫是哪一天。</li>
             <li><strong>表決可能沒有列全。</strong>議題寫得太簡略、無法確定是哪一部法的，不列入，不猜。</li>
             <li>黨團立場與比例的算法跟<a href="/caucus-votes#reading" class={link}>黨團表決關係</a>相同。</li>

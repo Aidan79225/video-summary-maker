@@ -64,11 +64,13 @@ def index() -> dict | None:
             talks[law] += 1
             days[law] += [day] if day else []
     votes: Counter = Counter()
-    ballots = list(LyVote.objects.filter(term=term).values_list("law", "date"))
-    for law, day in ballots:
+    ballots = LyVote.objects.filter(term=term)
+    # 沒有日期或沒有任何記名票的不算，時間軸上也沒有（caucuses.CaucusVotes）
+    counted = ballots.filter(date__isnull=False).exclude(law="").exclude(yes=[], no=[], abstain=[])
+    for law, day in counted.values_list("law", "date"):
         if law in talks:
             votes[law] += 1
-            days[law] += [day] if day else []
+            days[law].append(day)
     stages: dict[str, set[str]] = defaultdict(set)
     for law, dates, labels in LyPlenaryCase.objects.filter(term=term).values_list("law", "dates", "stages"):
         if law in talks:
@@ -80,7 +82,7 @@ def index() -> dict | None:
     laws.sort(key=lambda x: x["law"])
     laws.sort(key=lambda x: x["last"] or date.min, reverse=True)
     return {"term": term, "negotiations": len(rows), "without_law": sum(not names for names, _, _ in rows),
-            "votes": len(ballots), "votes_linked": sum(bool(law) for law, _ in ballots), "laws": laws}
+            "votes": ballots.count(), "votes_linked": ballots.exclude(law="").count(), "laws": laws}
 
 
 def _drafts(rows: Iterable[dict]) -> dict[str, list[str]]:
