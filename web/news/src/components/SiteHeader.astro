@@ -14,6 +14,7 @@ const fixture = isFixtureMode();
 const bodies = COUNCIL_SOURCES.map((s) => SOURCE_LABEL[s]).join(' · ');
 // 「影片」是新加的連結，才有標示現在在不在這一區
 const onVideos = Astro.url.pathname === '/videos' || Astro.url.pathname.startsWith('/videos/');
+const onCaucus = Astro.url.pathname.startsWith('/caucus-votes');
 ---
 
 {
@@ -71,6 +72,16 @@ const onVideos = Astro.url.pathname === '/videos' || Astro.url.pathname.startsWi
         ]}
       >
         影片
+      </a>
+      <a
+        href="/caucus-votes"
+        aria-current={onCaucus ? 'page' : undefined}
+        class:list={[
+          'rounded-full px-3 py-1.5 whitespace-nowrap transition-colors hover:bg-surface hover:text-ink',
+          onCaucus ? 'bg-surface text-ink' : 'text-muted',
+        ]}
+      >
+        表決
       </a>
       <a
         href="/#filters"

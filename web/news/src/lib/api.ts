@@ -179,7 +179,7 @@ function toApiError(err: unknown): ApiError {
    HTTP
    ------------------------------------------------------------------ */
 
-async function getJson<T>(path: string): Promise<Result<T>> {
+export async function getJson<T>(path: string): Promise<Result<T>> {
   const url = `${apiBase()}${path}`;
   let res: Response;
   try {

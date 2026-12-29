@@ -665,6 +665,8 @@ uv run python manage.py eval_bill_topics
 | `GET /api/speakers?source=` | 委員與篇數（省略 `source` 只算議會；`source=youtube` 列頻道）；`person_id` 是同來源、同名任期所屬的人（查無任期為 `null`，頻道永遠是 `null`） |
 | `GET /api/people/{person_id}/profile?source=&session=` | 人物側寫：一個會期的投入量與具體度，每項附 n、百分位、同儕人數與證據網址（網站的相對路徑）。那個來源有通過的議題評估時多一個 `topics` 區塊：`distribution`（12 個領域都列，依篇數由多到少、同數依領域表的順序；`share` 是 0～100）、`classifier`（`name`、`accuracy` 是 0～1、`labeled`、`evaluated_at`）。最後永遠有一個 `followup` 區塊（見「人物側寫：追問率」）。省略 `source` 用他最近一個有統計的會期的來源；省略 `session` 用他有發言的最近一個會期。沒有統計回 404。立法院同步過院內紀錄的會期多一個 `chamber` 區塊（見上面「院內紀錄」；議案分類與議題分類都通過時多一張 `proposal_alignment`，見「提案與質詢一致率」）；只算過院內紀錄的會期不給投入量與具體度 |
 | `GET /api/people/{person_id}/records?session=&kind=` | 院內紀錄的證據清單（院會、委員會會議、主提案、連署、三讀、記名表決、黨團有多數的表決、跨黨投票），每筆附議事網連結；筆數等於對應指標的 n 或值。主提案清單在議案分類通過時每件標出領域（`topic`）並附 `bill_classifier` |
+| `GET /api/caucus-votes?session=` | 黨團表決關係：最新一屆的記名表決（`session` 是第幾會期，省略是整屆）裡，各黨團兩兩都有立場的次數（`both`）、立場相同（`same`、`percent`）、一贊成一反對（`opposed`），與各黨團單獨提案時其他黨團的立場。黨團立場是當天在任成員過半數的投法（`yes`、`no`、`abstain`、`absent`；沒有過半是 `split`），跟側寫的黨團多數（只看有投票的人）不同。提案黨團從議題文字認，聯合提案（`joint`）與認不出來的（`unattributed`）另計。沒有同步過表決回 404 |
+| `GET /api/caucus-votes/items?session=&a=&b=&relation=&proposer=&stance=&page=` | 上面每個數字的證據清單，一頁 50 筆：`a`、`b`、`relation`（`both`、`same`、`opposed`）對應兩兩比較；`proposer` 加 `b`、`stance` 對應提案表。不認得的黨團回 404 |
 
 清單裡每張卡片的 `teaser` 優先用摘要卡的一句話，沒有卡片才退回第一段的完整敘述。
 
@@ -734,6 +736,7 @@ articles/
 ├─ topics.py        use case：政策領域、分類、標註集與評估、上線條件、委員會職掌
 ├─ ly_records.py    adapter：LYAPI 的會議出席、委員提案、記名表決（同步與寫入）
 ├─ chamber.py       use case：院內紀錄的指標與證據清單（含提案與質詢一致率）
+├─ caucuses.py      use case：黨團表決關係（黨團立場、兩兩比較、提案黨團的辨認、證據清單）
 ├─ bill_topics.py   use case：議案分類、標註集與評估、上線條件（提案與質詢一致率用）
 ├─ followups.py     use case：期限換算、追問的候選與判斷、落地檢查、狀態、標註集與評估、上線條件
 ├─ api.py           presentation：django-ninja 端點

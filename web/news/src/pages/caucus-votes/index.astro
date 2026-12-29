@@ -1,0 +1,181 @@
+---
+/**
+ * 黨團表決關係：同一次記名表決裡，各黨團站在哪一邊（立法院）。
+ *
+ * 每個黨團、每一對都用同一套算法、同一個版面，依人數排，不挑哪一對放大；只描述、不評價。
+ * 每個次數都連到 /caucus-votes/list 的那幾筆表決。
+ */
+import Base from '../../layouts/Base.astro';
+import Notice from '../../components/Notice.astro';
+import { statusFor } from '../../lib/api';
+import { STANCES, STANCE_LABEL, filterFrom, getCaucusSummary, listHref, summaryHref } from '../../lib/caucus';
+import { formatDate, formatPercent } from '../../lib/format';
+import { partyShort } from '../../lib/parties';
+
+const { session } = filterFrom(Astro.url.searchParams);
+const res = await getCaucusSummary(session);
+if (!res.ok) Astro.response.status = statusFor(res.error.kind);
+const data = res.ok ? res.data : null;
+const chosen = data?.session ?? undefined;
+
+const h2 = 'headline text-xl font-semibold sm:text-[1.35rem]';
+const lead = 'mt-2 text-[0.85rem] leading-relaxed text-muted';
+const link = 'text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent';
+const chip = 'inline-flex items-center rounded-full border px-3 py-1 text-[0.8rem]';
+const card = 'rounded-xl border border-line-soft bg-surface px-4 py-4';
+---
+
+<Base
+  title="黨團表決關係"
+  description="立法院記名表決裡，各黨團兩兩立場相同的比例，以及各黨團提案時其他黨團怎麼投。每個數字都能點回原始表決。"
+>
+  <section class="border-b border-line-soft bg-bg-soft/60">
+    <div class="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-12">
+      <p class="text-[0.7rem] tracking-[0.3em] text-accent uppercase">Caucus Votes · 立法院</p>
+      <h1 class="headline mt-3 text-3xl font-semibold sm:text-4xl">黨團表決關係</h1>
+      <p class="mt-4 text-[0.95rem] leading-relaxed text-ink-2">
+        同一次記名表決裡，各黨團站在哪一邊。每個黨團用同一套算法；立場相同或不同都不代表好壞，由讀者判斷。
+      </p>
+    </div>
+  </section>
+
+  <div class="mx-auto grid max-w-3xl grid-cols-1 gap-10 px-4 py-8 sm:px-6 sm:py-10">
+    {
+      !res.ok &&
+        (res.error.kind === 'notfound' ? (
+          <Notice title="還沒有記名表決的資料" body="記名表決每週從立法院開放資料同步一次；這個會期可能還沒有同步，或還沒有記名表決。" />
+        ) : (
+          <Notice error={res.error} retryHref={summaryHref(session)} />
+        ))
+    }
+    {
+      data && (
+        <>
+          <nav aria-label="選擇會期">
+            <ul class="flex flex-wrap gap-2">
+              {[null, ...data.sessions].map((s) => (
+                <li>
+                  <a
+                    href={summaryHref(s)}
+                    aria-current={s === data.session ? 'page' : undefined}
+                    class:list={[
+                      chip,
+                      s === data.session
+                        ? 'border-accent/50 bg-accent-soft font-medium text-accent-ink'
+                        : 'border-line text-ink-2 transition-colors hover:border-accent hover:text-accent',
+                    ]}
+                  >
+                    {s === null ? `第 ${data.term} 屆全部` : `第 ${s} 會期`}
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <p class="tabular mt-3 text-[0.75rem] text-muted">
+              {formatDate(data.first)} 至 {formatDate(data.last)}，共 <a href={listHref({ session: chosen })} class={link}>{data.votes} 次</a>記名表決
+              {data.skipped > 0 && `；另有 ${data.skipped} 次沒有逐人紀錄或日期，沒有算進來`}
+            </p>
+          </nav>
+
+          <section aria-labelledby="pairs">
+            <h2 id="pairs" class={h2}>兩兩比較</h2>
+            <p class={lead}>只算兩邊都有立場（贊成、反對或棄權）的表決。</p>
+            <ul class="mt-4 grid grid-cols-1 gap-3">
+              {data.pairs.map((p) => (
+                <li class={card}>
+                  <div class="flex flex-wrap items-baseline justify-between gap-x-4">
+                    <h3 class="font-semibold text-ink">{partyShort(p.a)} × {partyShort(p.b)}</h3>
+                    {p.percent === null ? (
+                      <p class="text-[0.85rem] text-muted">沒有共同參與的表決</p>
+                    ) : (
+                      <p class="tabular text-ink">
+                        <span class="text-[0.75rem] text-muted">立場相同</span>
+                        <span class="ml-1 text-xl font-semibold">{formatPercent(p.percent)}%</span>
+                      </p>
+                    )}
+                  </div>
+                  {p.percent !== null && (
+                    <>
+                      <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-line-soft" aria-hidden="true">
+                        <div class="h-full rounded-full bg-accent" style={`width:${Math.min(100, Math.max(0, p.percent))}%`} />
+                      </div>
+                      <p class="tabular mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[0.8rem] text-muted">
+                        {([['both', '都有立場'], ['same', '相同'], ['opposed', '一贊成一反對']] as const).map(([relation, label]) => (
+                          <span>
+                            {label} {p[relation] > 0 ? (
+                              <a href={listHref({ a: p.a, b: p.b, relation, session: chosen })} class={link}>{p[relation]} 次</a>
+                            ) : '0 次'}
+                          </span>
+                        ))}
+                        <span>其中一方棄權 {p.both - p.same - p.opposed} 次</span>
+                      </p>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section aria-labelledby="proposals">
+            <h2 id="proposals" class={h2}>各黨團單獨提案時，其他黨團怎麼投</h2>
+            <p class={lead}>
+              提案黨團是從表決議題的文字認的。聯合提案 {data.joint} 次另計；委員個人提案、全案表決或認不出來的 {data.unattributed} 次也不列入。
+            </p>
+            <div class="mt-4 grid grid-cols-1 gap-3">
+              {data.proposals.map((p) => (
+                <div class={card}>
+                  <h3 class="font-semibold text-ink">
+                    {partyShort(p.caucus)}提案
+                    <span class="tabular ml-2 text-[0.8rem] font-normal text-muted">
+                      {p.total > 0 ? <a href={listHref({ proposer: p.caucus, session: chosen })} class={link}>{p.total} 次表決</a> : '沒有表決'}
+                    </span>
+                  </h3>
+                  {p.total > 0 && (
+                    <div class="mt-3 overflow-x-auto">
+                      <table class="tabular w-full text-right text-[0.82rem]">
+                        <thead class="text-[0.72rem] text-muted">
+                          <tr>
+                            <th scope="col" class="py-1 text-left font-medium">黨團</th>
+                            {STANCES.map((s) => <th scope="col" class="py-1 pl-2 align-bottom font-medium sm:pl-3">{STANCE_LABEL[s]}</th>)}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {p.responses.map((r) => (
+                            <tr class="border-t border-line-soft">
+                              <th scope="row" class="py-2 text-left font-medium whitespace-nowrap text-ink">{partyShort(r.caucus)}</th>
+                              {STANCES.map((s) => (
+                                <td class="py-2 pl-2 text-muted sm:pl-3">
+                                  {r[s] > 0 ? (
+                                    <a href={listHref({ proposer: p.caucus, b: r.caucus, stance: s, session: chosen })} class={link}>{r[s]}</a>
+                                  ) : 0}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section aria-labelledby="reading">
+            <h2 id="reading" class={h2}>怎麼算、怎麼讀</h2>
+            <ul class="mt-3 grid list-disc gap-2 pl-5 text-[0.88rem] leading-relaxed text-ink-2 marker:text-muted">
+              <li><strong>黨團立場</strong>是當天在任的黨團成員裡，過半數的投法。過半數沒投就是「沒有投票」；沒有任何一種過半是「沒有過半立場」。這跟人物側寫的「黨團多數」不同，那邊只看有投票的人。</li>
+              <li><strong>比例不等於理念相近的程度。</strong>有共識的案子常常不必表決，會走到記名表決的多半是有爭議的案子。</li>
+              <li><strong>看不到表決以前的事。</strong>黨團協商時的爭執與讓步，還有沒排進表決的案子，都不在這些數字裡。</li>
+              <li><strong>同一個法案可能算很多次。</strong>逐條表決、重付表決都各算一次，預算案的次數特別多。</li>
+              <li><strong>沒有投票不一定是反對。</strong>可能是議事策略、迴避表態，也可能是缺席；資料看不出原因。</li>
+              <li>人事同意權等無記名投票沒有逐人紀錄，不在這裡。</li>
+            </ul>
+            <p class="mt-5 text-[0.75rem] leading-relaxed text-muted">
+              資料來自立法院開放資料（經 LYAPI 整理），每週同步一次，可能比官方網站晚；正式引用請以立法院議事暨公報資訊網為準。
+            </p>
+          </section>
+        </>
+      )
+    }
+  </div>
+</Base>
