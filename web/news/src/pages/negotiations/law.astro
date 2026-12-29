@@ -1,0 +1,140 @@
+---
+/** 一部法的時間軸：協商 → 院會處理 → 記名表決，舊的在前。每場協商連到逐字紀錄，每次表決附各黨團立場。 */
+import Base from '../../layouts/Base.astro';
+import Notice from '../../components/Notice.astro';
+import OfficialLink from '../../components/OfficialLink.astro';
+import Stances from '../../components/Stances.astro';
+import { statusFor } from '../../lib/api';
+import { formatDateWithWeekday, formatPercent } from '../../lib/format';
+import { getLawTimeline, lawFrom, lawHref, transcriptHref } from '../../lib/negotiation';
+import { partyShort } from '../../lib/parties';
+
+const law = lawFrom(Astro.url.searchParams);
+const res = await getLawTimeline(law);
+if (!res.ok) Astro.response.status = statusFor(res.error.kind);
+const data = res.ok ? res.data : null;
+const title = data?.law ?? '黨團協商時間軸';
+const talks = data?.events.filter((e) => e.kind === 'negotiation').length ?? 0;
+const day = (first: string | null, last: string | null) =>
+  !first ? '日期不詳' : first === last || !last ? formatDateWithWeekday(first) : `${formatDateWithWeekday(first)} 至 ${formatDateWithWeekday(last)}`;
+
+const link = 'text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent';
+const h2 = 'headline text-xl font-semibold sm:text-[1.35rem]';
+---
+
+<Base title={data ? `${title}・黨團協商時間軸` : title} back={true} backHref="/negotiations" backLabel="回到協商過的法案">
+  <section class="border-b border-line-soft bg-bg-soft/60">
+    <div class="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+      <p class="text-[0.7rem] tracking-[0.3em] text-accent uppercase">Negotiations · 立法院</p>
+      <h1 class="headline mt-3 text-2xl font-semibold sm:text-3xl">{title}</h1>
+      {data && <p class="tabular mt-3 text-sm text-muted">第 {data.term} 屆・協商 {talks} 場・記名表決 {data.votes} 次</p>}
+      {data && data.drafts.length > 0 && (
+        <details class="mt-3 text-[0.82rem] text-ink-2">
+          <summary class="cursor-pointer text-muted">併案審查的其他草案名稱 {data.drafts.length} 個</summary>
+          <p class="mt-2 leading-relaxed">{data.drafts.join('、')}</p>
+        </details>
+      )}
+    </div>
+  </section>
+
+  <div class="mx-auto grid max-w-3xl grid-cols-1 gap-10 px-4 py-8 sm:px-6">
+    {
+      !res.ok &&
+        (res.error.kind === 'notfound' ? (
+          <Notice title="找不到這部法的協商紀錄" body="名稱可能有誤，或這一屆沒有協商過。請從協商過的法案那一頁點進來。" />
+        ) : (
+          <Notice error={res.error} retryHref={lawHref(law)} />
+        ))
+    }
+    {
+      data && data.votes > 0 && (
+        <section aria-labelledby="pairs">
+          <h2 id="pairs" class={h2}>這部法的表決，各黨團立場相同嗎</h2>
+          <ul class="tabular mt-3 grid grid-cols-1 gap-2 text-[0.85rem]">
+            {data.pairs.map((p) => (
+              <li class="flex flex-wrap items-baseline gap-x-4 rounded-xl border border-line-soft bg-surface px-4 py-2.5">
+                <span class="font-semibold text-ink">{partyShort(p.a)} × {partyShort(p.b)}</span>
+                <span class="text-muted">
+                  {p.percent === null
+                    ? '沒有兩邊都有立場的表決'
+                    : `都有立場 ${p.both} 次，相同 ${p.same} 次（${formatPercent(p.percent)}%），一贊成一反對 ${p.opposed} 次`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )
+    }
+    {
+      data && (
+        <section aria-labelledby="timeline">
+          <h2 id="timeline" class={h2}>時間軸</h2>
+          <ol class="mt-4 grid grid-cols-1 gap-6 border-l border-line pl-5">
+            {data.events.map((e) => (
+              <li class="relative min-w-0">
+                <span
+                  aria-hidden="true"
+                  class:list={['absolute top-1.5 -left-[1.6rem] h-2.5 w-2.5 rounded-full border border-accent', e.kind === 'plenary' ? 'bg-accent' : 'bg-bg']}
+                />
+                <p class="tabular text-[0.75rem] text-muted">{day(e.first, e.last)}</p>
+                <div class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <h3 class="font-semibold text-ink">
+                    {e.kind === 'negotiation' ? `黨團協商${e.unit ? `（${e.unit}）` : ''}` : '院會'}
+                  </h3>
+                  {e.stages.map((s) => <span class="rounded-full border border-line px-2 py-0.5 text-[0.7rem] text-ink-2">{s}</span>)}
+                  <span class="ml-auto"><OfficialLink url={e.url} label={`${day(e.first, e.last)}${e.kind === 'plenary' ? '院會' : '黨團協商'}`} /></span>
+                </div>
+                {e.kind === 'negotiation' && (e.speakers ? (
+                  <p class="tabular mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[0.8rem] text-muted">
+                    <span>發言段數</span>
+                    {e.speakers.caucuses.map((c) => <span>{partyShort(c.caucus)} {c.count}</span>)}
+                    <span>主席 {e.speakers.chair}</span>
+                    {e.speakers.others > 0 && <span>官員等 {e.speakers.others}</span>}
+                    <a href={transcriptHref({ code: e.code })} class={link} aria-label={`${day(e.first, e.last)}協商的逐字紀錄`}>看逐字紀錄</a>
+                  </p>
+                ) : (
+                  <p class="mt-2 text-[0.8rem] text-muted">公報還沒有逐字紀錄。</p>
+                ))}
+                {e.kind === 'plenary' && e.votes.length === 0 && (
+                  <p class="mt-2 text-[0.8rem] text-muted">沒有接得上的記名表決。</p>
+                )}
+                {e.votes.length > 0 && (
+                  <details class="mt-2" open={e.votes.length <= 5}>
+                    <summary class="cursor-pointer text-[0.82rem] text-accent">記名表決 {e.votes.length} 次</summary>
+                    <ol class="mt-2 grid grid-cols-1 gap-2">
+                      {e.votes.map((v) => (
+                        <li class="rounded-xl border border-line-soft px-4 py-3">
+                          <p class="text-[0.88rem] leading-relaxed text-ink">{v.title}</p>
+                          <Stances caucuses={data.caucuses} vote={v} />
+                          {v.tally && <p class="tabular mt-2 text-[0.72rem] text-muted">全院 贊成 {v.tally.yes}、反對 {v.tally.no}、棄權 {v.tally.abstain}</p>}
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )
+    }
+    {
+      data && (
+        <section aria-labelledby="reading">
+          <h2 id="reading" class={h2}>怎麼讀</h2>
+          <ul class="mt-3 grid list-disc gap-2 pl-5 text-[0.88rem] leading-relaxed text-ink-2 marker:text-muted">
+            <li><strong>以法律名稱為單位。</strong>同一部法不同次的修法排在同一條時間軸上，前面的協商不一定是在談後面的表決。新法的草案各有名稱時，併案審查的歸在官方的法律名稱下。</li>
+            <li><strong>一場協商常常同時談好幾案。</strong>發言段數是整場的，不只這部法。</li>
+            <li><strong>發言段數不是態度，也不是出席紀錄。</strong>沒有發言可能是沒到場，也可能到場但沒說話。私下的協商不在紀錄裡。</li>
+            <li><strong>三讀標的是整場院會。</strong>一場院會可能開好幾天，資料沒有寫是哪一天。</li>
+            <li><strong>表決可能沒有列全。</strong>議題寫得太簡略、無法確定是哪一部法的，不列入，不猜。</li>
+            <li>黨團立場與比例的算法跟<a href="/caucus-votes#reading" class={link}>黨團表決關係</a>相同。</li>
+          </ul>
+          <p class="mt-5 text-[0.75rem] leading-relaxed text-muted">
+            資料來自立法院開放資料（經 LYAPI 整理），每週同步一次；正式引用請以立法院議事暨公報資訊網為準。
+          </p>
+        </section>
+      )
+    }
+  </div>
+</Base>

@@ -5,7 +5,7 @@
 想用系統排程的人可以不要這個指令，直接用 cron 或 systemd timer 依序跑
 `manage.py ingest_ivod`、`manage.py classify_topics`、`manage.py check_followups`、
 `manage.py classify_bill_topics`、`manage.py compute_profiles`——兩邊跑的是同一段程式碼。每週日另外依序跑 `sync_members`、
-`sync_ly_records`、`compute_profiles`。
+`sync_ly_records`、`sync_negotiations`、`compute_profiles`。
 """
 from __future__ import annotations
 
@@ -76,14 +76,16 @@ def nightly(days: int) -> None:
 
 WEEKLY_STEPS = (("sync_members", "議員名單同步失敗"),
                 ("sync_ly_records", "立法院院內紀錄同步失敗"),
+                ("sync_negotiations", "黨團協商同步失敗"),
                 ("compute_profiles", "人物側寫重算失敗"))
 
 
 def weekly() -> None:
-    """每週日的工作：議員名單 → 立法院的院內紀錄（出席、提案、表決）→ 重算人物側寫。
+    """每週日的工作：議員名單 → 立法院的院內紀錄（出席、提案、表決）→ 黨團協商（要接到
+    剛同步的表決）→ 重算人物側寫。
 
     院內紀錄排在名單之後：黨團、到職與離職日都是名單給的，遞補的人當週就對得上。重算排在最後，
-    新的院內紀錄當天就上得了網站，不必等到隔天晚上。三步各包各的（同 nightly）：例外冒出排程，
+    新的院內紀錄當天就上得了網站，不必等到隔天晚上。每一步各包各的（同 nightly）：例外冒出排程，
     APScheduler 會把這個工作移除。
     """
     for name, failure in WEEKLY_STEPS:

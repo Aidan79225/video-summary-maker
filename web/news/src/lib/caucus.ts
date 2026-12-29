@@ -38,7 +38,7 @@ export type CaucusFilter = {
 
 /* 讀網址 */
 
-const positive = (v: string | null, digits: number): number | undefined =>
+export const positive = (v: string | null, digits: number): number | undefined =>
   v && new RegExp(`^\\d{1,${digits}}$`).test(v) && Number(v) > 0 ? Number(v) : undefined;
 const oneOf = <T extends string>(all: readonly T[], v: string | null): T | undefined => all.find((x) => x === v);
 
@@ -76,22 +76,29 @@ export function filterTitle(f: CaucusFilter): string {
 
 /* 檢查形狀 */
 
-type Raw = Record<string, unknown>;
-const obj = (v: unknown): Raw | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : null);
-const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-const nums = (o: Raw, keys: readonly string[]) => keys.every((k) => isNum(o[k]));
-const strings = (v: unknown) => arr(v).filter((x): x is string => typeof x === 'string');
+export type Raw = Record<string, unknown>;
+export const obj = (v: unknown): Raw | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : null);
+export const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+export const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+export const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+export const nums = (o: Raw, keys: readonly string[]) => keys.every((k) => isNum(o[k]));
+export const strings = (v: unknown) => arr(v).filter((x): x is string => typeof x === 'string');
+
+/** 兩兩比較；任何一對的數字不對就是 null */
+export function normalizePairs(raw: unknown): CaucusPair[] | null {
+  const pairs = arr(raw).map(obj);
+  const ok = pairs.every((p) => p && str(p.a) && str(p.b) && nums(p, RELATIONS) && (p.percent === null || isNum(p.percent)));
+  return ok ? (pairs as unknown as CaucusPair[]) : null;
+}
 
 /** 任何一個數字不對就整份不用：少一格的統計表比沒有更會誤導 */
 function normalizeSummary(raw: unknown): CaucusSummary | null {
   const o = obj(raw);
   if (!o || !nums(o, ['term', 'votes', 'skipped', 'joint', 'unattributed'])) return null;
-  const pairs = arr(o.pairs).map(obj);
+  const pairs = normalizePairs(o.pairs);
   const proposals = arr(o.proposals).map(obj);
   const ok =
-    pairs.every((p) => p && str(p.a) && str(p.b) && nums(p, RELATIONS) && (p.percent === null || isNum(p.percent))) &&
+    pairs !== null &&
     proposals.every((p) => p && str(p.caucus) && isNum(p.total) &&
       arr(p.responses).map(obj).every((r) => r && str(r.caucus) && nums(r, STANCES)));
   if (!ok || strings(o.caucuses).length === 0) return null;
@@ -103,7 +110,7 @@ function normalizeSummary(raw: unknown): CaucusSummary | null {
   };
 }
 
-function normalizeItem(raw: unknown): CaucusVoteItem | null {
+export function normalizeItem(raw: unknown): CaucusVoteItem | null {
   const o = obj(raw);
   if (!o || !str(o.id) || !str(o.date)) return null;
   const tally = obj(o.tally);

@@ -1,0 +1,25 @@
+---
+/** 一次記名表決裡，每個黨團的立場。 */
+import { STANCE_LABEL, type CaucusVoteItem } from '../lib/caucus';
+import { partyShort } from '../lib/parties';
+
+interface Props {
+  caucuses: string[];
+  vote: CaucusVoteItem;
+}
+const { caucuses, vote } = Astro.props;
+---
+
+<dl class="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-[0.8rem]">
+  {
+    caucuses.map((c) => {
+      const s = vote.stances[c];
+      return (
+        <div>
+          <dt class="text-[0.7rem] text-muted">{partyShort(c)}</dt>
+          <dd class="font-medium text-ink">{s ? STANCE_LABEL[s] : '不詳'}</dd>
+        </div>
+      );
+    })
+  }
+</dl>

@@ -1,0 +1,43 @@
+{
+  "index": {
+    "term": 11, "negotiations": 3, "without_law": 1, "votes": 4, "votes_linked": 1,
+    "laws": [
+      { "law": "示範住宅法", "drafts": ["示範居住法"], "negotiations": 1, "votes": 1, "first": "2026-03-04", "last": "2026-03-10", "stages": ["宣讀協商結論", "三讀"] },
+      { "law": "示範公園法", "drafts": [], "negotiations": 1, "votes": 0, "first": "2026-03-02", "last": "2026-03-02", "stages": [] }
+    ]
+  },
+  "timeline": {
+    "term": 11, "law": "示範住宅法", "drafts": ["示範居住法"], "caucuses": ["示範甲黨", "示範乙黨", "示範丙黨"], "votes": 1,
+    "pairs": [
+      { "a": "示範甲黨", "b": "示範乙黨", "both": 1, "same": 0, "opposed": 1, "percent": 0 },
+      { "a": "示範甲黨", "b": "示範丙黨", "both": 1, "same": 1, "opposed": 0, "percent": 100 },
+      { "a": "示範乙黨", "b": "示範丙黨", "both": 1, "same": 0, "opposed": 1, "percent": 0 }
+    ],
+    "events": [
+      {
+        "kind": "negotiation", "code": "示範協商-1", "first": "2026-03-04", "last": "2026-03-04", "url": "", "unit": "示範委員會",
+        "speakers": { "caucuses": [{ "caucus": "示範甲黨", "count": 0 }, { "caucus": "示範乙黨", "count": 1 }, { "caucus": "示範丙黨", "count": 1 }], "chair": 1, "others": 0 },
+        "stages": [], "votes": []
+      },
+      {
+        "kind": "plenary", "code": "示範院會-1", "first": "2026-03-06", "last": "2026-03-10", "url": "", "unit": "", "speakers": null,
+        "stages": ["宣讀協商結論", "三讀"],
+        "votes": [
+          {
+            "id": "F1", "date": "2026-03-06", "title": "示範住宅法第三條 示範甲黨黨團再修正動議", "url": "", "meeting_code": "示範院會-1",
+            "stances": { "示範甲黨": "yes", "示範乙黨": "no", "示範丙黨": "yes" }, "tally": { "yes": 60, "no": 50, "abstain": 0 }, "proposers": ["示範甲黨"]
+          }
+        ]
+      }
+    ]
+  },
+  "transcript": {
+    "code": "示範協商-1", "date": "2026-03-04", "unit": "示範委員會", "topic": "「示範住宅法第三條條文修正草案」案。", "laws": ["示範住宅法"],
+    "url": "", "caucuses": ["示範甲黨", "示範乙黨", "示範丙黨"], "count": 3, "page": 1, "pages": 1,
+    "speeches": [
+      { "order": 0, "speaker": "示範委員一", "role": "主席", "caucus": "示範甲黨", "text": "現在開始協商，請各黨團表示意見。" },
+      { "order": 1, "speaker": "示範委員二", "role": "委員", "caucus": "示範乙黨", "text": "第三條我們有不同的版本。" },
+      { "order": 2, "speaker": "示範委員三", "role": "委員", "caucus": "示範丙黨", "text": "我們也想先聽行政機關的說明。" }
+    ]
+  }
+}

@@ -111,8 +111,8 @@ uv run python manage.py run_scheduler --backfill-days 0 # 不要回補
 
 # 二、系統排程（crontab -e）：匯入 → 分政策領域 → 判斷追問 → 議案分類 → 重算側寫；用 ; 而不是 &&，前一步失敗後一步照跑
 10 4 * * * cd /home/pi/yt-downloader/services/news && /home/pi/.local/bin/uv run python manage.py ingest_ivod >> /var/log/ly-news-ingest.log 2>&1; /home/pi/.local/bin/uv run python manage.py classify_topics >> /var/log/ly-news-ingest.log 2>&1; /home/pi/.local/bin/uv run python manage.py check_followups >> /var/log/ly-news-ingest.log 2>&1; /home/pi/.local/bin/uv run python manage.py classify_bill_topics >> /var/log/ly-news-ingest.log 2>&1; /home/pi/.local/bin/uv run python manage.py compute_profiles >> /var/log/ly-news-ingest.log 2>&1
-# 每週日：名單 → 立法院院內紀錄 → 重算側寫（常駐排程的 weekly 跑的就是這三步）
-30 3 * * 0 cd /home/pi/yt-downloader/services/news && /home/pi/.local/bin/uv run python manage.py sync_members >> /var/log/ly-news-ingest.log 2>&1; /home/pi/.local/bin/uv run python manage.py sync_ly_records >> /var/log/ly-news-ingest.log 2>&1; /home/pi/.local/bin/uv run python manage.py compute_profiles >> /var/log/ly-news-ingest.log 2>&1
+# 每週日：名單 → 立法院院內紀錄 → 黨團協商 → 重算側寫（常駐排程的 weekly 跑的就是這四步）
+30 3 * * 0 cd /home/pi/yt-downloader/services/news && /home/pi/.local/bin/uv run python manage.py sync_members >> /var/log/ly-news-ingest.log 2>&1; /home/pi/.local/bin/uv run python manage.py sync_ly_records >> /var/log/ly-news-ingest.log 2>&1; /home/pi/.local/bin/uv run python manage.py sync_negotiations >> /var/log/ly-news-ingest.log 2>&1; /home/pi/.local/bin/uv run python manage.py compute_profiles >> /var/log/ly-news-ingest.log 2>&1
 ```
 
 ## YouTube 手動加入
@@ -533,7 +533,20 @@ uv run python manage.py compute_profiles              # 同步完要重算，網
 - **會期**：每筆紀錄的「第{屆}屆第{會期}會期」就是第 1 步的會期；還沒有就建立。涵蓋範圍（起訖）仍以文章為準，沒有文章的會期留空。會期超出 1～8 的是 LYAPI 的資料錯誤，不收。
 - **名字**：比對一律去空白、去間隔號（`ly_records.name_key`）：會議資料寫「伍麗華Saidhai Tahovecahe」，名冊與表決寫「伍麗華Saidhai‧Tahovecahe」。報告會列出對不到任何一段立法院任期的姓名（黨團提案的「…立法院黨團」不算）；先跑 `sync_members`，還對不到就是寫法不同，到 admin 核對任期的名字。
 - **黨團**：`sync_members` 把 LYAPI 名冊的「黨團」存進任期的 `caucus`（「0無」存成空字串）。黨團不一定等於政黨：第 11 屆有 2 位無黨籍參加國民黨團。
-- **排程**：`run_scheduler` 每週日 03:30 依序跑 `sync_members`、`sync_ly_records`、`compute_profiles`，每一步各包各的，前一步失敗後一步照跑。
+- **排程**：`run_scheduler` 每週日 03:30 依序跑 `sync_members`、`sync_ly_records`、`sync_negotiations`、`compute_profiles`，每一步各包各的，前一步失敗後一步照跑。
+
+### 黨團協商（`articles/negotiation_source.py`，指令 `sync_negotiations`）
+
+```bash
+uv run python manage.py sync_negotiations   # 要在 sync_ly_records 之後；第一次約十分鐘（逐字紀錄一場一個請求），之後只抓新的
+```
+
+協商場次、公報逐字紀錄，並把記名表決接回法案（`LyVote.law`）。網站 `/negotiations` 用的，不影響人物側寫，也不打模型。
+
+- **接回法案寧可留空、不能接錯**：只用三條路——議題開頭的法名；議題的「討論事項第 N 案」查同一場會議的案由；只寫條次的用公報位置，而且那一案裡沒有任何表決跟它矛盾。理由與實測到的錯誤寫在模組開頭。第 11 屆 1,370 次裡接得上約三成，其餘多半是預算、議程與復議。
+- **新法草案的名稱**：各黨團常常各取一個名字，併案審查的一律換成官方的法律名稱。
+- **三讀**是段落標記與院會「三讀法案」清單的聯集，兩邊各有缺漏。
+- 場次與連結全部抓完才寫；逐字紀錄存好一場算一場，中途失敗的下次再抓。
 
 ### 指標（區塊 `chamber`「院內紀錄」）
 
@@ -667,6 +680,9 @@ uv run python manage.py eval_bill_topics
 | `GET /api/people/{person_id}/records?session=&kind=` | 院內紀錄的證據清單（院會、委員會會議、主提案、連署、三讀、記名表決、黨團有多數的表決、跨黨投票），每筆附議事網連結；筆數等於對應指標的 n 或值。主提案清單在議案分類通過時每件標出領域（`topic`）並附 `bill_classifier` |
 | `GET /api/caucus-votes?session=` | 黨團表決關係：最新一屆的記名表決（`session` 是第幾會期，省略是整屆）裡，各黨團兩兩都有立場的次數（`both`）、立場相同（`same`、`percent`）、一贊成一反對（`opposed`），與各黨團單獨提案時其他黨團的立場。黨團立場是當天在任成員過半數的投法（`yes`、`no`、`abstain`、`absent`；沒有過半是 `split`），跟側寫的黨團多數（只看有投票的人）不同。提案黨團從議題文字認，聯合提案（`joint`）與認不出來的（`unattributed`）另計。沒有同步過表決回 404 |
 | `GET /api/caucus-votes/items?session=&a=&b=&relation=&proposer=&stance=&page=` | 上面每個數字的證據清單，一頁 50 筆：`a`、`b`、`relation`（`both`、`same`、`opposed`）對應兩兩比較；`proposer` 加 `b`、`stance` 對應提案表。不認得的黨團回 404 |
+| `GET /api/negotiations` | 最新一屆協商過的每一部法：協商場數、接得上的記名表決次數、起訖日期、院會階段（宣讀協商結論、三讀）、併案的其他草案名稱（`drafts`）。`without_law` 是沒有法律名稱的協商（預算、人事、決議案），`votes_linked` 是全部表決裡接得上法案的次數。沒有同步過回 404 |
+| `GET /api/negotiations/law?name=` | 一部法的時間軸（舊的在前）：協商（各黨團發言段數；公報還沒出是 null）、院會（日期、階段、記名表決與各黨團立場），與這部法的兩兩比較 |
+| `GET /api/negotiations/meeting?code=&caucus=&page=` | 一場協商的公報逐字紀錄，一頁 100 段；`caucus` 只看那個黨團的委員 |
 
 清單裡每張卡片的 `teaser` 優先用摘要卡的一句話，沒有卡片才退回第一段的完整敘述。
 
@@ -737,6 +753,8 @@ articles/
 ├─ ly_records.py    adapter：LYAPI 的會議出席、委員提案、記名表決（同步與寫入）
 ├─ chamber.py       use case：院內紀錄的指標與證據清單（含提案與質詢一致率）
 ├─ caucuses.py      use case：黨團表決關係（黨團立場、兩兩比較、提案黨團的辨認、證據清單）
+├─ negotiation_source.py  adapter：LYAPI 的黨團協商與逐字紀錄、把表決接回法案（同步與寫入）
+├─ negotiations.py  use case：黨團協商時間軸（協商、院會處理、記名表決）與逐字紀錄
 ├─ bill_topics.py   use case：議案分類、標註集與評估、上線條件（提案與質詢一致率用）
 ├─ followups.py     use case：期限換算、追問的候選與判斷、落地檢查、狀態、標註集與評估、上線條件
 ├─ api.py           presentation：django-ninja 端點
@@ -747,6 +765,7 @@ articles/
    ├─ remove_video.py   下架 YouTube 影片（文章與截圖檔案）
    ├─ compute_profiles.py
    ├─ sync_ly_records.py
+   ├─ sync_negotiations.py
    ├─ classify_topics.py
    ├─ sample_topic_labels.py
    ├─ eval_topics.py

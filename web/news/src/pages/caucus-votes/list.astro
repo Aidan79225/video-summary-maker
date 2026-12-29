@@ -3,10 +3,10 @@
 import Base from '../../layouts/Base.astro';
 import Notice from '../../components/Notice.astro';
 import OfficialLink from '../../components/OfficialLink.astro';
+import Stances from '../../components/Stances.astro';
 import { statusFor } from '../../lib/api';
-import { STANCE_LABEL, filterFrom, filterTitle, getCaucusItems, listHref, summaryHref } from '../../lib/caucus';
+import { filterFrom, filterTitle, getCaucusItems, listHref, summaryHref } from '../../lib/caucus';
 import { formatDateWithWeekday } from '../../lib/format';
-import { partyShort } from '../../lib/parties';
 
 const filter = filterFrom(Astro.url.searchParams);
 const res = await getCaucusItems(filter);
@@ -44,17 +44,7 @@ const pager = 'rounded-full border border-line px-4 py-1.5 text-sm text-ink-2 ho
             <li class="rounded-xl border border-line-soft px-4 py-3">
               <p class="tabular text-[0.75rem] text-muted">{formatDateWithWeekday(v.date)}</p>
               <p class="mt-1 text-[0.92rem] leading-relaxed text-ink">{v.title}</p>
-              <dl class="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-[0.8rem]">
-                {data.caucuses.map((c) => {
-                  const s = v.stances[c];
-                  return (
-                    <div>
-                      <dt class="text-[0.7rem] text-muted">{partyShort(c)}</dt>
-                      <dd class="font-medium text-ink">{s ? STANCE_LABEL[s] : '不詳'}</dd>
-                    </div>
-                  );
-                })}
-              </dl>
+              <Stances caucuses={data.caucuses} vote={v} />
               <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.72rem] text-muted">
                 {v.tally && <span class="tabular">全院 贊成 {v.tally.yes}、反對 {v.tally.no}、棄權 {v.tally.abstain}</span>}
                 {v.meeting_code && <span class="font-mono break-all">{v.meeting_code}</span>}

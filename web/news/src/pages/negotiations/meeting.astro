@@ -1,0 +1,116 @@
+---
+/** 一場黨團協商的公報逐字紀錄：整場照順序，不摘要、不挑；可以只看一個黨團的委員。 */
+import Base from '../../layouts/Base.astro';
+import Notice from '../../components/Notice.astro';
+import OfficialLink from '../../components/OfficialLink.astro';
+import { statusFor } from '../../lib/api';
+import { formatDateWithWeekday } from '../../lib/format';
+import { getTranscript, lawHref, transcriptFrom, transcriptHref } from '../../lib/negotiation';
+import { partyShort, partyTone } from '../../lib/parties';
+
+const filter = transcriptFrom(Astro.url.searchParams);
+const res = await getTranscript(filter);
+if (!res.ok) Astro.response.status = statusFor(res.error.kind);
+const data = res.ok ? res.data : null;
+const title = data?.date ? `${formatDateWithWeekday(data.date)}黨團協商` : '黨團協商逐字紀錄';
+const back = data?.laws.length === 1 ? lawHref(data.laws[0]!) : '/negotiations';
+
+const link = 'text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent';
+const chip = 'inline-flex items-center rounded-full border px-3 py-1 text-[0.8rem]';
+const pager = 'rounded-full border border-line px-4 py-1.5 text-sm text-ink-2 hover:border-accent hover:text-accent';
+---
+
+<Base title={title} back={true} backHref={back} backLabel="回到時間軸">
+  <section class="border-b border-line-soft bg-bg-soft/60">
+    <div class="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+      <p class="text-[0.7rem] tracking-[0.3em] text-accent uppercase">Negotiations · 立法院</p>
+      <h1 class="headline mt-3 text-2xl font-semibold sm:text-3xl">{title}</h1>
+      {
+        data && (
+          <>
+            <p class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+              {data.unit && <span>{data.unit}</span>}
+              <span class="tabular">{filter.caucus ? `${partyShort(filter.caucus)}委員` : '整場'}共 {data.count} 段發言</span>
+              <OfficialLink url={data.url} label={title} />
+            </p>
+            {data.laws.length > 0 && (
+              <p class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[0.85rem]">
+                <span class="text-muted">談到的法案</span>
+                {data.laws.map((l) => <a href={lawHref(l)} class={link}>{l}</a>)}
+              </p>
+            )}
+            {data.topic && (
+              <details class="mt-3 text-[0.82rem] text-ink-2">
+                <summary class="cursor-pointer text-muted">會議事由原文</summary>
+                <p class="mt-2 leading-relaxed break-words whitespace-pre-line">{data.topic}</p>
+              </details>
+            )}
+          </>
+        )
+      }
+    </div>
+  </section>
+
+  <div class="mx-auto max-w-3xl px-4 py-8 sm:px-6">
+    {
+      !res.ok &&
+        (res.error.kind === 'notfound' ? (
+          <Notice title="找不到這場協商" body="網址可能有誤，請從法案的時間軸點進來。" />
+        ) : (
+          <Notice error={res.error} retryHref={transcriptHref(filter)} />
+        ))
+    }
+    {
+      data && (
+        <>
+          <nav aria-label="只看一個黨團">
+            <ul class="flex flex-wrap gap-2">
+              {[undefined, ...data.caucuses].map((c) => (
+                <li>
+                  <a
+                    href={transcriptHref({ code: data.code, caucus: c })}
+                    aria-current={c === filter.caucus ? 'page' : undefined}
+                    class:list={[
+                      chip,
+                      c === filter.caucus
+                        ? 'border-accent/50 bg-accent-soft font-medium text-accent-ink'
+                        : 'border-line text-ink-2 transition-colors hover:border-accent hover:text-accent',
+                    ]}
+                  >
+                    {c ? partyShort(c) : '整場'}
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <p class="mt-3 text-[0.75rem] leading-relaxed text-muted">
+              公報原文，照發言順序。主席請人發言這類程序話與書面附件沒有列出；只看一個黨團時會少了前後文。
+            </p>
+          </nav>
+          {data.speeches.length === 0 ? (
+            <div class="mt-6"><Notice title="沒有發言紀錄" body={filter.caucus ? '這場紀錄裡沒有這個黨團委員的發言，不代表沒有出席。' : '公報可能還沒有這場的逐字紀錄。'} /></div>
+          ) : (
+            <ol class="mt-6 grid grid-cols-1 gap-5">
+              {data.speeches.map((s) => (
+                <li class="min-w-0">
+                  <p class="flex flex-wrap items-center gap-2 text-[0.82rem]">
+                    <span class="font-semibold text-ink">{s.speaker}</span>
+                    {s.caucus && <span class:list={['rounded-full border px-2 py-0.5 text-[0.68rem]', partyTone(s.caucus)]}>{partyShort(s.caucus)}</span>}
+                    {s.role && s.role !== '委員' && <span class="text-[0.72rem] text-muted">{s.role}</span>}
+                  </p>
+                  <p class="mt-1 text-[0.92rem] leading-relaxed break-words whitespace-pre-line text-ink-2">{s.text}</p>
+                </li>
+              ))}
+            </ol>
+          )}
+          {data.pages > 1 && (
+            <nav class="mt-8 flex items-center justify-between gap-4" aria-label="翻頁">
+              {data.page > 1 ? <a class={pager} href={transcriptHref({ ...filter, page: data.page - 1 })}>上一頁</a> : <span />}
+              <span class="tabular text-[0.8rem] text-muted">第 {data.page} / {data.pages} 頁</span>
+              {data.page < data.pages ? <a class={pager} href={transcriptHref({ ...filter, page: data.page + 1 })}>下一頁</a> : <span />}
+            </nav>
+          )}
+        </>
+      )
+    }
+  </div>
+</Base>

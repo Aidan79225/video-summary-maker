@@ -1,0 +1,94 @@
+---
+/**
+ * 黨團協商時間軸的入口：協商過的每一部法（立法院）。
+ *
+ * 照最近有動靜的日期排，不挑重點法案；接不上法案的表決有多少，寫在最前面。
+ */
+import Base from '../../layouts/Base.astro';
+import Notice from '../../components/Notice.astro';
+import { statusFor } from '../../lib/api';
+import { formatDate } from '../../lib/format';
+import { getNegotiations, lawHref, searchFrom } from '../../lib/negotiation';
+
+const search = searchFrom(Astro.url.searchParams);
+const res = await getNegotiations();
+if (!res.ok) Astro.response.status = statusFor(res.error.kind);
+const data = res.ok ? res.data : null;
+const laws = data?.laws.filter((x) => [x.law, ...x.drafts].some((name) => name.includes(search))) ?? [];
+const groups = [
+  { id: 'voted', title: '協商與記名表決都有', laws: laws.filter((x) => x.votes > 0) },
+  { id: 'talked', title: '只有協商，沒有接得上的記名表決', laws: laws.filter((x) => x.votes === 0) },
+].filter((g) => g.laws.length > 0);
+
+const link = 'text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent';
+const h2 = 'headline text-xl font-semibold sm:text-[1.35rem]';
+---
+
+<Base
+  title="黨團協商時間軸"
+  description="立法院每一部協商過的法案：黨團協商、院會處理與記名表決照日期排在一起，附公報逐字紀錄。"
+>
+  <section class="border-b border-line-soft bg-bg-soft/60">
+    <div class="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-12">
+      <p class="text-[0.7rem] tracking-[0.3em] text-accent uppercase">Negotiations · 立法院</p>
+      <h1 class="headline mt-3 text-3xl font-semibold sm:text-4xl">黨團協商時間軸</h1>
+      <p class="mt-4 text-[0.95rem] leading-relaxed text-ink-2">
+        同一部法的黨團協商、院會處理與記名表決，照日期排在一起。只列官方紀錄，不摘要、不判斷誰讓步，由讀者自己看。
+      </p>
+      <p class="mt-3 text-[0.85rem]"><a href="/caucus-votes" class={link}>看各黨團整體的表決關係</a></p>
+    </div>
+  </section>
+
+  <div class="mx-auto grid max-w-3xl grid-cols-1 gap-8 px-4 py-8 sm:px-6 sm:py-10">
+    {
+      !res.ok &&
+        (res.error.kind === 'notfound' ? (
+          <Notice title="還沒有黨團協商的資料" body="協商紀錄每週從立法院開放資料同步一次，可能還沒有同步過。" />
+        ) : (
+          <Notice error={res.error} retryHref="/negotiations" />
+        ))
+    }
+    {
+      data && (
+        <>
+          <div>
+            <form method="get" action="/negotiations" role="search" class="flex gap-2">
+              <label for="q" class="sr-only">法案名稱</label>
+              <input
+                id="q" name="q" type="search" value={search} maxlength="100" placeholder="法案名稱，例如：選舉罷免法"
+                class="min-w-0 flex-1 rounded-full border border-line bg-surface px-4 py-2 text-[0.9rem] text-ink placeholder:text-muted"
+              />
+              <button type="submit" class="shrink-0 rounded-full border border-line px-4 py-2 text-sm text-ink-2 hover:border-accent hover:text-accent">找法案</button>
+            </form>
+            <p class="tabular mt-3 text-[0.75rem] leading-relaxed text-muted">
+              第 {data.term} 屆共 {data.negotiations} 場協商，其中 {data.without_law} 場談預算、人事或決議案，沒有法律名稱，不在下面。
+              {data.votes} 次記名表決有 {data.votes_linked} 次確定是哪一部法；其餘 {data.votes - data.votes_linked} 次是預算、議程等，或紀錄不足以確定，不列入。
+            </p>
+          </div>
+          {groups.length === 0 && <Notice title="沒有符合的法案" body={search ? `沒有名稱包含「${search}」的法案。可以試試較短的名稱。` : ''} />}
+          {groups.map((g) => (
+            <section aria-labelledby={g.id}>
+              <h2 id={g.id} class={h2}>{g.title}<span class="tabular ml-2 text-[0.8rem] font-normal text-muted">{g.laws.length} 部</span></h2>
+              <ul class="mt-4 grid grid-cols-1 gap-2.5">
+                {g.laws.map((x) => (
+                  <li class="rounded-xl border border-line-soft px-4 py-3">
+                    <a href={lawHref(x.law)} class="font-semibold text-ink hover:text-accent">{x.law}</a>
+                    {search && !x.law.includes(search) && (
+                      <p class="mt-1 text-[0.78rem] text-muted">併案審查的草案：{x.drafts.filter((d) => d.includes(search)).join('、')}</p>
+                    )}
+                    <p class="tabular mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[0.78rem] text-muted">
+                      <span>協商 {x.negotiations} 場</span>
+                      {x.votes > 0 && <span>記名表決 {x.votes} 次</span>}
+                      {x.stages.includes('三讀') && <span>有三讀紀錄</span>}
+                      <span>{x.first === x.last ? formatDate(x.last) : `${formatDate(x.first)} 至 ${formatDate(x.last)}`}</span>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </>
+      )
+    }
+  </div>
+</Base>

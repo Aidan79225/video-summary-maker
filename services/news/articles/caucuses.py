@@ -82,12 +82,13 @@ def _stance(counts: Counter, members: int) -> str:
 class CaucusVotes:
     """一屆的全部記名表決。"""
 
-    def __init__(self, term: int):
+    def __init__(self, term: int, law: str = ""):
+        """law：只看接得上這部法的表決（negotiations 用）。"""
         self.term = term
         roster = Legislators.load().for_term(str(term))
         members: dict[date, Counter] = {}
         people: dict[tuple[str, date], int | None] = {}
-        raw = list(LyVote.objects.filter(term=term))
+        raw = list(LyVote.objects.filter(term=term, **({"law": law} if law else {})))
         self.sessions = sorted({v.session_number for v in raw}, reverse=True)
         self._skipped: Counter = Counter()
         rows = []
@@ -174,11 +175,15 @@ class CaucusVotes:
         return {
             "count": len(found), "page": page, "pages": max(1, -(-len(found) // PAGE_SIZE)),
             "caucuses": self.caucuses,
-            "items": [{"id": v.code, "date": v.date, "title": v.topic, "url": urls.get(v.meeting_code, ""),
-                       "meeting_code": v.meeting_code, "stances": v.stances,
-                       "tally": dict(zip((YES, NO, ABSTAIN), v.tally)), "proposers": list(v.proposers)}
-                      for v in shown],
+            "items": [self.item(v, urls.get(v.meeting_code, "")) for v in shown],
         }
+
+    @staticmethod
+    def item(vote: CaucusVote, url: str) -> dict:
+        """一次表決在清單上的樣子；url 是那場院會的議事網頁面。"""
+        return {"id": vote.code, "date": vote.date, "title": vote.topic, "url": url,
+                "meeting_code": vote.meeting_code, "stances": vote.stances,
+                "tally": dict(zip((YES, NO, ABSTAIN), vote.tally)), "proposers": list(vote.proposers)}
 
 
 def load(term: int | None = None) -> CaucusVotes | None:

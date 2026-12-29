@@ -14,7 +14,7 @@ const fixture = isFixtureMode();
 const bodies = COUNCIL_SOURCES.map((s) => SOURCE_LABEL[s]).join(' · ');
 // 「影片」是新加的連結，才有標示現在在不在這一區
 const onVideos = Astro.url.pathname === '/videos' || Astro.url.pathname.startsWith('/videos/');
-const onCaucus = Astro.url.pathname.startsWith('/caucus-votes');
+const onCaucus = /^\/(caucus-votes|negotiations)(\/|$)/.test(Astro.url.pathname);
 ---
 
 {
