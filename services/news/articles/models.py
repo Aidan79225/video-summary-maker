@@ -453,6 +453,8 @@ class LyVote(models.Model):
     no = models.JSONField(default=list, blank=True)
     abstain = models.JSONField(default=list, blank=True)
     voters = models.JSONField(default=list, blank=True)
+    # 表決的是哪一部法（negotiation_source 接的）；空字串＝不是法律案，或接不上（不猜）
+    law = models.CharField(max_length=100, blank=True, default="", db_index=True)
     synced_at = models.DateTimeField()
 
     class Meta:
@@ -462,6 +464,81 @@ class LyVote(models.Model):
 
     def __str__(self) -> str:
         return f"{self.code} {self.topic[:40]}"
+
+
+# --- 黨團協商：協商 → 院會表決 → 結果的時間軸（negotiations） ---
+
+
+class LyNegotiation(models.Model):
+    """一場朝野黨團協商。逐字紀錄在 LyNegotiationSpeech，公報常常晚好幾週才有。"""
+
+    # LYAPI 的會議代碼（「黨團協商-2024121146」）
+    code = models.CharField(max_length=64, unique=True)
+    term = models.PositiveSmallIntegerField()
+    session_number = models.PositiveSmallIntegerField()
+    date = models.DateField(null=True, blank=True)
+    # 主辦的委員會；院長召集的沒有
+    unit = models.CharField(max_length=200, blank=True)
+    # 會議事由的原文
+    topic = models.TextField(blank=True)
+    # 這場談到的法律名稱；預算、人事、決議案是空的
+    laws = models.JSONField(default=list, blank=True)
+    # 併案審查的新法草案，名稱常常各寫各的：正式名稱 → 其他草案名稱
+    drafts = models.JSONField(default=dict, blank=True)
+    # 議事網的會議頁
+    url = models.URLField(max_length=500, blank=True)
+    # 已經存下來的逐字紀錄對應的公報發言數（含主席程序）；跟 LYAPI 的不同才重抓
+    speech_count = models.PositiveIntegerField(default=0)
+    synced_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["-date", "code"]
+        indexes = [models.Index(fields=["term", "session_number"])]
+        verbose_name = verbose_name_plural = "立法院黨團協商"
+
+    def __str__(self) -> str:
+        return f"{self.code} {self.topic[:40]}"
+
+
+class LyNegotiationSpeech(models.Model):
+    """協商裡的一段發言（公報原文）。主席請人發言之類的程序話與附件不存。"""
+
+    negotiation = models.ForeignKey(LyNegotiation, related_name="speeches", on_delete=models.CASCADE)
+    order = models.PositiveIntegerField()
+    date = models.DateField(null=True, blank=True)
+    speaker = models.CharField(max_length=100)
+    # 公報給的身分：主席、委員、官員…
+    role = models.CharField(max_length=32, blank=True)
+    text = models.TextField()
+
+    class Meta:
+        ordering = ["negotiation_id", "order"]
+        constraints = [models.UniqueConstraint(fields=["negotiation", "order"], name="unique_negotiation_speech")]
+        verbose_name = verbose_name_plural = "黨團協商發言"
+
+    def __str__(self) -> str:
+        return f"{self.speaker}：{self.text[:40]}"
+
+
+class LyPlenaryCase(models.Model):
+    """一部法在一場院會的處理：哪幾天、有沒有宣讀協商結論與三讀。"""
+
+    # 時間軸要標的階段，照先後
+    STAGES = ("宣讀協商結論", "三讀")
+
+    term = models.PositiveSmallIntegerField()
+    meeting_code = models.CharField(max_length=64)
+    law = models.CharField(max_length=100, db_index=True)
+    # ISO 字串，由早到晚
+    dates = models.JSONField(default=list, blank=True)
+    stages = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["meeting_code", "law"], name="unique_plenary_case")]
+        verbose_name = verbose_name_plural = "院會處理的法案"
+
+    def __str__(self) -> str:
+        return f"{self.meeting_code} {self.law}"
 
 
 # --- 議案分類：提案與質詢一致率要替委員提案分政策領域（bill_topics），議案名稱另有自己的標註集與門檻 ---

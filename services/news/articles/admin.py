@@ -8,8 +8,9 @@ from django.utils.html import format_html
 
 from . import bill_topics, followups, topics
 from .models import (Article, ArticleSource, ArticleStatus, BillTopic, BillTopicEvaluation, BillTopicLabel,
-                     FollowUp, FollowUpEvaluation, FollowUpLabel, LyBill, LyMeeting, LyVote, Membership,
-                     Person, ProfileStat, Session, Slide, Topic, TopicEvaluation, TopicLabel)
+                     FollowUp, FollowUpEvaluation, FollowUpLabel, LyBill, LyMeeting,
+                     LyNegotiation, LyVote, Membership, Person, ProfileStat, Session, Slide, Topic,
+                     TopicEvaluation, TopicLabel)
 from .profiles import compute_profiles
 from .speakers import has_structured_speakers
 
@@ -515,9 +516,16 @@ class LyBillAdmin(_ReadOnlyAdmin):
 
 @admin.register(LyVote)
 class LyVoteAdmin(_ReadOnlyAdmin):
-    list_display = ("code", "topic", "meeting_code", "date", "session_number")
+    list_display = ("code", "topic", "law", "meeting_code", "date", "session_number")
     list_filter = ("term", "session_number")
-    search_fields = ("code", "topic", "meeting_code")
+    search_fields = ("code", "topic", "law", "meeting_code")
+
+
+@admin.register(LyNegotiation)
+class LyNegotiationAdmin(_ReadOnlyAdmin):
+    list_display = ("code", "date", "unit", "topic", "speech_count")
+    list_filter = ("term", "session_number")
+    search_fields = ("code", "topic")
 
 
 # --- 議案分類（提案與質詢一致率） ---

@@ -4,6 +4,7 @@
  * 數字全部照後端（services/news 的 caucuses.py），網站不重算；這裡只檢查形狀、組連結與文字。
  */
 import { getJson, isFixtureMode } from './api';
+import { arr, isNum, nums, obj, positive, str, strings } from './shape';
 import { partyShort } from './parties';
 import type { Result } from './types';
 import fixture from '../fixtures/caucus-votes.json';
@@ -38,8 +39,6 @@ export type CaucusFilter = {
 
 /* 讀網址 */
 
-const positive = (v: string | null, digits: number): number | undefined =>
-  v && new RegExp(`^\\d{1,${digits}}$`).test(v) && Number(v) > 0 ? Number(v) : undefined;
 const oneOf = <T extends string>(all: readonly T[], v: string | null): T | undefined => all.find((x) => x === v);
 
 /** 不認得的值當成沒指定，跟其他頁的篩選一樣，不把後端的 422 傳成整頁錯誤 */
@@ -66,32 +65,32 @@ export const listHref = (f: CaucusFilter) => `/caucus-votes/list${query(f)}`;
 
 /** 清單的標題：把篩選條件寫成一句話 */
 export function filterTitle(f: CaucusFilter): string {
-  if (f.proposer) {
-    const base = `${partyShort(f.proposer)}單獨提案`;
-    return f.b && f.stance ? `${base}，${partyShort(f.b)}${STANCE_LABEL[f.stance]}` : `${base}的表決`;
-  }
-  if (f.a && f.b && f.relation) return `${partyShort(f.a)}與${partyShort(f.b)}：${RELATION_LABEL[f.relation]}`;
-  return '全部記名表決';
+  const conditions: string[] = [];
+  if (f.a && f.b && f.relation) conditions.push(`${partyShort(f.a)}與${partyShort(f.b)}：${RELATION_LABEL[f.relation]}`);
+  if (f.b && f.stance) conditions.push(`${partyShort(f.b)}${STANCE_LABEL[f.stance]}`);
+  if (!f.proposer) return conditions.join('，') || '全部記名表決';
+  const base = `${partyShort(f.proposer)}單獨提案`;
+  return conditions.length ? [base, ...conditions].join('，') : `${base}的表決`;
 }
 
 /* 檢查形狀 */
 
-type Raw = Record<string, unknown>;
-const obj = (v: unknown): Raw | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : null);
-const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-const nums = (o: Raw, keys: readonly string[]) => keys.every((k) => isNum(o[k]));
-const strings = (v: unknown) => arr(v).filter((x): x is string => typeof x === 'string');
+/** 兩兩比較；任何一對的數字不對就是 null */
+export function normalizePairs(raw: unknown): CaucusPair[] | null {
+  if (!Array.isArray(raw)) return null;
+  const pairs = raw.map(obj);
+  const ok = pairs.every((p) => p && str(p.a) && str(p.b) && nums(p, RELATIONS) && (p.percent === null || isNum(p.percent)));
+  return ok ? (pairs as unknown as CaucusPair[]) : null;
+}
 
 /** 任何一個數字不對就整份不用：少一格的統計表比沒有更會誤導 */
 function normalizeSummary(raw: unknown): CaucusSummary | null {
   const o = obj(raw);
   if (!o || !nums(o, ['term', 'votes', 'skipped', 'joint', 'unattributed'])) return null;
-  const pairs = arr(o.pairs).map(obj);
+  const pairs = normalizePairs(o.pairs);
   const proposals = arr(o.proposals).map(obj);
   const ok =
-    pairs.every((p) => p && str(p.a) && str(p.b) && nums(p, RELATIONS) && (p.percent === null || isNum(p.percent))) &&
+    pairs !== null && Array.isArray(o.proposals) &&
     proposals.every((p) => p && str(p.caucus) && isNum(p.total) &&
       arr(p.responses).map(obj).every((r) => r && str(r.caucus) && nums(r, STANCES)));
   if (!ok || strings(o.caucuses).length === 0) return null;
@@ -103,7 +102,7 @@ function normalizeSummary(raw: unknown): CaucusSummary | null {
   };
 }
 
-function normalizeItem(raw: unknown): CaucusVoteItem | null {
+export function normalizeItem(raw: unknown): CaucusVoteItem | null {
   const o = obj(raw);
   if (!o || !str(o.id) || !str(o.date)) return null;
   const tally = obj(o.tally);

@@ -655,7 +655,7 @@ class WeeklyJobTests(SimpleTestCase):
             run_scheduler.weekly()
         return calls
 
-    STEPS = ["sync_members", "sync_ly_records", "compute_profiles"]
+    STEPS = ["sync_members", "sync_ly_records", "sync_negotiations", "compute_profiles"]
 
     def test_records_follow_the_roster_and_the_profiles_are_recomputed(self):
         self.assertEqual(self._run(), self.STEPS)

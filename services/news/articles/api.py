@@ -12,7 +12,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from ninja import NinjaAPI, Query, Schema
 
-from . import bill_topics, caucuses, chamber, followups, profiles, topics
+from . import bill_topics, caucuses, chamber, followups, negotiations, profiles, topics
 from .models import (COUNCIL_SOURCES, Article, ArticleSource, ArticleStatus, BillTopicEvaluation,
                      FollowUpEvaluation, Membership, Person, ProfileStat, Session, TopicEvaluation)
 from .speakers import diarization_view, point_views, render_placeholders, speaker_views
@@ -395,6 +395,87 @@ class CaucusVoteItemsOut(Schema):
     pages: int
     caucuses: list[str]
     items: list[CaucusVoteItemOut]
+
+
+class NegotiatedLawOut(Schema):
+    law: str
+    # 併案審查的其他草案名稱
+    drafts: list[str]
+    negotiations: int
+    # 接得上這部法的記名表決
+    votes: int
+    first: date_type | None
+    last: date_type | None
+    stages: list[str]
+
+
+class NegotiationsOut(Schema):
+    term: int
+    negotiations: int
+    # 預算、人事、決議案等，沒有法律名稱的場次
+    without_law: int
+    votes: int
+    votes_linked: int
+    laws: list[NegotiatedLawOut]
+
+
+class SpeakerCountOut(Schema):
+    caucus: str
+    count: int
+
+
+class SpeakersOut(Schema):
+    caucuses: list[SpeakerCountOut]
+    # 以主席身分主持的發言；官員等不屬於黨團的人
+    chair: int
+    others: int
+
+
+class TimelineEventOut(Schema):
+    """協商（unit、speakers）或一場院會（stages、votes）。"""
+    kind: Literal["negotiation", "plenary"]
+    code: str
+    first: date_type | None
+    last: date_type | None
+    url: str
+    unit: str = ""
+    # null＝公報還沒有逐字紀錄
+    speakers: SpeakersOut | None = None
+    stages: list[str] = []
+    votes: list[CaucusVoteItemOut] = []
+
+
+class LawTimelineOut(Schema):
+    term: int
+    law: str
+    drafts: list[str]
+    caucuses: list[str]
+    votes: int
+    pairs: list[CaucusPairOut]
+    events: list[TimelineEventOut]
+
+
+class NegotiationSpeechOut(Schema):
+    order: int
+    speaker: str
+    role: str
+    # 空字串＝不是黨團成員（官員等）
+    caucus: str
+    text: str
+
+
+class NegotiationTranscriptOut(Schema):
+    code: str
+    date: date_type | None
+    unit: str
+    topic: str
+    laws: list[str]
+    url: str
+    caucuses: list[str]
+    count: int
+    page: int
+    pages: int
+    speeches: list[NegotiationSpeechOut]
 
 
 class PartyOut(Schema):
@@ -969,3 +1050,31 @@ def caucus_vote_items(request, session: int | None = None, a: str = "", b: str =
     if any(name and name not in data.caucuses for name in (a, b, proposer)):
         raise Http404("沒有這個黨團")
     return data.items(session, a, b, relation, proposer, stance, page)
+
+
+# --- 黨團協商時間軸 ---
+
+
+def _or_404(data: dict | None, message: str) -> dict:
+    if data is None:
+        raise Http404(message)
+    return data
+
+
+@api.get("/negotiations", response=NegotiationsOut)
+def negotiated_laws(request) -> dict:
+    """最新一屆協商過的每一部法，最近有動靜的在前。還沒有同步過協商是 404。"""
+    return _or_404(negotiations.index(), "還沒有黨團協商的資料")
+
+
+@api.get("/negotiations/law", response=LawTimelineOut)
+def law_timeline(request, name: str) -> dict:
+    """一部法的時間軸：協商、院會處理與記名表決，舊的在前。"""
+    return _or_404(negotiations.timeline(name), "這部法沒有黨團協商的紀錄")
+
+
+@api.get("/negotiations/meeting", response=NegotiationTranscriptOut)
+def negotiation_transcript(request, code: str, caucus: str = "",
+                           page: int = Query(1, ge=1, le=_MAX_PAGE)) -> dict:
+    """一場協商的公報逐字紀錄，一頁 100 段；caucus 只看那個黨團的委員。"""
+    return _or_404(negotiations.transcript(code, caucus, page), "沒有這場協商")
