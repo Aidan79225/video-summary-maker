@@ -1,4 +1,4 @@
-"""重新編號頁：選資料夾、即時預覽、可調設定、手動排序、復原、試聽。"""
+"""重新編號頁：選資料夾、即時預覽、可調設定、手動排序、復原、試聽、依序複製到隨身碟。"""
 from __future__ import annotations
 
 import os
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...domain.entities import RenameMode, RenameOptions, RenamePlan, Settings
+from ...usecases.copy_songs import CopySongsUseCase
 from ...usecases.rename_songs import (
     ApplyRenamePlanUseCase,
     BuildRenamePlanUseCase,
@@ -33,7 +34,7 @@ from ...usecases.rename_songs import (
     has_illegal_chars,
 )
 from ...usecases import rename_songs as _rename_songs
-from ..workers import RenameApplyWorker
+from ..workers import CopySongsWorker, RenameApplyWorker
 
 try:
     from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -51,12 +52,14 @@ class RenamePage(QWidget):
         self,
         build_usecase: BuildRenamePlanUseCase,
         apply_usecase: ApplyRenamePlanUseCase,
+        copy_usecase: CopySongsUseCase,
         settings: Settings,
         save: Callable[[], None],
     ):
         super().__init__()
         self._build_usecase = build_usecase
         self._apply_usecase = apply_usecase
+        self._copy_usecase = copy_usecase
         self._settings = settings
         self._save = save
 
@@ -69,6 +72,9 @@ class RenamePage(QWidget):
         self._applied: RenamePlan | None = None
         self._undo_plan: RenamePlan | None = None
         self._worker: RenameApplyWorker | None = None
+        self._copy_worker: CopySongsWorker | None = None
+        self._busy = False                  # 改名或複製進行中
+        self._copy_dest = ""                # 上次選的複製目的地（本次執行期間）
         self._undoing = False
         self._applied_write_tags = False    # 記住上次套用時是否寫標籤，供復原沿用
         self._invalid_count = 0
@@ -174,6 +180,12 @@ class RenamePage(QWidget):
         # 套用列
         apply_row = QHBoxLayout()
         self.summary = QLabel("")
+        self.copy_btn = QPushButton("依序複製到隨身碟…")
+        self.copy_btn.setToolTip(
+            "照清單順序一首一首複製，適合只照複製順序播放的擴音機。\n"
+            "檔名用「新檔名」欄；不會更動原本的檔案。"
+        )
+        self.copy_btn.clicked.connect(self._copy_or_cancel)
         self.undo_btn = QPushButton("復原上次改名")
         self.undo_btn.setEnabled(False)
         self.undo_btn.clicked.connect(self._undo)
@@ -181,6 +193,7 @@ class RenamePage(QWidget):
         self.apply_btn.setMinimumHeight(36)
         self.apply_btn.clicked.connect(self._apply)
         apply_row.addWidget(self.summary, 1)
+        apply_row.addWidget(self.copy_btn)
         apply_row.addWidget(self.undo_btn)
         apply_row.addWidget(self.apply_btn)
         layout.addLayout(apply_row)
@@ -248,7 +261,9 @@ class RenamePage(QWidget):
             self.table.setRowCount(0)
             self._loading = False
             self.summary.setText(f"無法讀取資料夾：{e}")
-            self.apply_btn.setEnabled(False)
+            self._changed_count = 0
+            self._invalid_count = 0
+            self._refresh_apply_enabled()
             self._persist()
             return
         self._order = [it.old_name for it in plan.items]
@@ -330,6 +345,9 @@ class RenamePage(QWidget):
 
     def _refresh_apply_enabled(self) -> None:
         items = self._plan.items if self._plan else ()
+        if self._busy:
+            return  # 進行中的按鈕狀態由 _set_busy／_copy_or_cancel 管理
+        self.copy_btn.setEnabled(bool(items) and self._invalid_count == 0)
         if self._invalid_count > 0:
             self.apply_btn.setEnabled(False)
             return
@@ -416,6 +434,58 @@ class RenamePage(QWidget):
         self._undoing = True
         self._run_worker(self._undo_plan, self._applied_write_tags, "復原中…")
 
+    # --- 依序複製 ---
+    def _copy_or_cancel(self) -> None:
+        if self._copy_worker is not None:
+            self._copy_worker.cancel()
+            self.copy_btn.setEnabled(False)
+            self.copy_btn.setText("取消中…")
+            return
+        if not self._plan or not self._plan.items:
+            return
+        chosen = QFileDialog.getExistingDirectory(self, "選擇隨身碟（歌曲會直接放進所選位置）", self._copy_dest)
+        if chosen:
+            self._copy_dest = chosen
+            self._start_copy(chosen)
+
+    def _start_copy(self, destination: str) -> None:
+        self._set_busy(True)
+        self.apply_btn.setText("套用改名")
+        self.copy_btn.setEnabled(True)
+        self.copy_btn.setText("取消複製")
+        self.progress.setValue(0)
+        self.status.setText("準備複製…")
+        self._copy_worker = CopySongsWorker(self._copy_usecase, self._plan, destination)
+        self._copy_worker.progress.connect(self._on_progress)
+        # 接 bound method（不用 lambda），確保 slot 在 UI 執行緒執行
+        self._copy_worker.finished_ok.connect(self._on_copy_done)
+        self._copy_worker.failed.connect(self._on_copy_failed)
+        self._copy_worker.cancelled.connect(self._on_copy_cancelled)
+        self._copy_worker.start()
+
+    def _on_copy_done(self, in_order: bool) -> None:
+        if in_order:
+            self._end_copy(f"✅ 已依序複製到 {self._copy_dest}，請用「安全移除」退出隨身碟。")
+        else:
+            self._end_copy(
+                f"⚠ 已複製到 {self._copy_dest}，但磁碟上的順序和清單不同。"
+                "請把隨身碟格式化成 FAT32（會清空內容）後再複製一次。"
+            )
+
+    def _on_copy_failed(self, message: str) -> None:
+        self._end_copy(f"❌ 複製失敗：{message}")
+
+    def _on_copy_cancelled(self) -> None:
+        self._end_copy("已取消複製，並清除已複製的檔案。")
+
+    def _end_copy(self, message: str) -> None:
+        self._copy_worker.wait()  # 等執行緒真正結束再放掉參考
+        self._copy_worker = None
+        self.copy_btn.setText("依序複製到隨身碟…")
+        self._set_busy(False)
+        self._refresh_apply_enabled()
+        self.status.setText(message)
+
     def _run_worker(self, plan: RenamePlan, write_tags: bool, busy_text: str) -> None:
         self._set_busy(True)
         self.progress.setValue(0)
@@ -458,6 +528,8 @@ class RenamePage(QWidget):
         self._reload_from_folder()
 
     def _set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        self.copy_btn.setEnabled(not busy)
         self.apply_btn.setEnabled(not busy)
         self.undo_btn.setEnabled(not busy and bool(self._undo_plan and self._undo_plan.items))
         self.apply_btn.setText("處理中…" if busy else "套用改名")

@@ -7,6 +7,7 @@ from PySide6.QtCore import QThread, Signal
 
 from ..domain.entities import DownloadRequest, RenamePlan
 from ..domain.errors import OperationCancelled
+from ..usecases.copy_songs import CopySongsUseCase
 from ..usecases.download_video import DownloadVideoUseCase
 from ..usecases.rename_songs import ApplyRenamePlanUseCase
 
@@ -59,5 +60,36 @@ class RenameApplyWorker(QThread):
                 self._write_tags,
             )
             self.finished_ok.emit(count)
+        except Exception as e:  # noqa: BLE001
+            self.failed.emit(str(e))
+
+
+class CopySongsWorker(QThread):
+    progress = Signal(object, str)
+    finished_ok = Signal(bool)       # 磁碟上的順序是否與清單一致
+    failed = Signal(str)
+    cancelled = Signal()
+
+    def __init__(self, usecase: CopySongsUseCase, plan: RenamePlan, destination: str):
+        super().__init__()
+        self._usecase = usecase
+        self._plan = plan
+        self._destination = destination
+        self._cancel = threading.Event()
+
+    def cancel(self) -> None:
+        self._cancel.set()
+
+    def run(self) -> None:
+        try:
+            in_order = self._usecase.execute(
+                self._plan,
+                self._destination,
+                lambda frac, status: self.progress.emit(frac, status),
+                self._cancel.is_set,
+            )
+            self.finished_ok.emit(in_order)
+        except OperationCancelled:
+            self.cancelled.emit()
         except Exception as e:  # noqa: BLE001
             self.failed.emit(str(e))

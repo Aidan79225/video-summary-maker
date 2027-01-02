@@ -50,3 +50,17 @@ class AudioTagGateway(Protocol):
     def write_title(self, path: str, title: str) -> None:
         """把 title 寫入該音檔的標題標籤；無標籤時建立。失敗時 raise。"""
         ...
+
+
+class FileCopyGateway(Protocol):
+    def list_files(self, folder: str) -> list[str]:
+        """依磁碟回報的順序列出檔案名稱（FAT 上就是目錄中的實際順序）。"""
+        ...
+
+    def copy_file(self, src: str, dst: str) -> None:
+        """複製單一檔案，確實寫入磁碟後才返回。"""
+        ...
+
+    def remove_files(self, paths: list[str]) -> None:
+        """盡力刪除；刪不掉就略過。"""
+        ...

@@ -4,7 +4,14 @@ from __future__ import annotations
 import json
 import os
 
-from ..domain.entities import DownloadFormat, RenameMode, Settings
+from ..domain.entities import (
+    DEFAULT_TARGET_LUFS,
+    MAX_TARGET_LUFS,
+    MIN_TARGET_LUFS,
+    DownloadFormat,
+    RenameMode,
+    Settings,
+)
 
 
 class JsonSettingsRepository:
@@ -28,6 +35,8 @@ class JsonSettingsRepository:
             padding=data.get("padding", default.padding),
             normalize=data.get("normalize", default.normalize),
             write_tags=data.get("write_tags", default.write_tags),
+            normalize_volume=data.get("normalize_volume", default.normalize_volume),
+            target_lufs=self._parse_target_lufs(data.get("target_lufs"), default.target_lufs),
         )
 
     def save(self, settings: Settings) -> None:
@@ -41,6 +50,8 @@ class JsonSettingsRepository:
             "padding": settings.padding,
             "normalize": settings.normalize,
             "write_tags": settings.write_tags,
+            "normalize_volume": settings.normalize_volume,
+            "target_lufs": settings.target_lufs,
         }
         os.makedirs(os.path.dirname(os.path.abspath(self._path)), exist_ok=True)
         with open(self._path, "w", encoding="utf-8") as f:
@@ -59,3 +70,11 @@ class JsonSettingsRepository:
             return RenameMode(value)
         except ValueError:
             return default
+
+    @staticmethod
+    def _parse_target_lufs(value, default: float = DEFAULT_TARGET_LUFS) -> float:
+        try:
+            target = float(value)
+        except (TypeError, ValueError):
+            return default
+        return max(MIN_TARGET_LUFS, min(MAX_TARGET_LUFS, target))
