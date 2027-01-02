@@ -5,7 +5,12 @@ import os
 
 import yt_dlp
 
-from ..domain.entities import DownloadFormat, DownloadRequest
+from ..domain.entities import (
+    MAX_TARGET_LUFS,
+    MIN_TARGET_LUFS,
+    DownloadFormat,
+    DownloadRequest,
+)
 from ..domain.errors import OperationCancelled
 from ..domain.ports import CancelCheck, ProgressCallback
 from .ffmpeg import get_ffmpeg_dir
@@ -92,6 +97,17 @@ class YtDlpDownloader:
                     "preferredquality": "192",
                 }],
             })
+            if request.normalize_volume:
+                target_lufs = max(MIN_TARGET_LUFS, min(MAX_TARGET_LUFS, float(request.target_lufs)))
+                # yt-dlp 的 FFmpegExtractAudio postprocessor 會把這些參數放到
+                # ffmpeg 輸出端；loudnorm 依整首音訊的 LUFS 調整增益，讓歌曲
+                # 之間的感知音量比較接近，同時限制 true peak 避免爆音。
+                opts["postprocessor_args"] = {
+                    "extractaudio+ffmpeg_o": [
+                        "-af",
+                        f"loudnorm=I={target_lufs:.1f}:TP=-1.0:LRA=11",
+                    ],
+                }
         else:  # MP4
             opts.update({
                 "format": self._mp4_format(request.max_height),

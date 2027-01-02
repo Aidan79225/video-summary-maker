@@ -64,3 +64,26 @@ def test_write_tags_defaults_false_and_round_trips(tmp_path):
     saved = Settings(output_dir="/dl", rename_folder="/songs", write_tags=True)
     repo.save(saved)
     assert repo.load(_default()).write_tags is True
+
+
+def test_volume_normalization_defaults_and_round_trips(tmp_path):
+    path = str(tmp_path / "settings.json")
+    repo = JsonSettingsRepository(path)
+    assert _default().normalize_volume is True
+    assert _default().target_lufs == -14.0
+    saved = Settings(
+        output_dir="/dl",
+        rename_folder="/songs",
+        normalize_volume=False,
+        target_lufs=-16.5,
+    )
+    repo.save(saved)
+    assert repo.load(_default()).normalize_volume is False
+    assert repo.load(_default()).target_lufs == -16.5
+
+
+def test_target_lufs_is_clamped_when_loading(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text('{"target_lufs": -2}', encoding="utf-8")
+    loaded = JsonSettingsRepository(str(path)).load(_default())
+    assert loaded.target_lufs == -8.0
