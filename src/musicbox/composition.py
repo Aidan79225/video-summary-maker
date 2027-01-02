@@ -11,6 +11,7 @@ from .infrastructure.ytdlp_downloader import YtDlpDownloader
 from .presentation.main_window import MainWindow
 from .presentation.pages.download_page import DownloadPage
 from .presentation.pages.rename_page import RenamePage
+from .usecases.copy_songs import CopySongsUseCase
 from .usecases.download_video import DownloadVideoUseCase
 from .usecases.rename_songs import ApplyRenamePlanUseCase, BuildRenamePlanUseCase
 
@@ -41,8 +42,9 @@ def build_main_window() -> MainWindow:
     download_uc = DownloadVideoUseCase(downloader)
     build_uc = BuildRenamePlanUseCase(gateway)
     apply_uc = ApplyRenamePlanUseCase(gateway, MutagenTagGateway())
+    copy_uc = CopySongsUseCase(gateway)
 
     # presentation
     download_page = DownloadPage(download_uc, settings, save)
-    rename_page = RenamePage(build_uc, apply_uc, settings, save)
+    rename_page = RenamePage(build_uc, apply_uc, copy_uc, settings, save)
     return MainWindow(download_page, rename_page)
